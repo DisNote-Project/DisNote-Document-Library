@@ -1,5 +1,20 @@
 # @disnote/sheets
 
+## 0.3.0
+
+### Minor Changes
+
+- 10e4455: Add an optional localized React spreadsheet grid, atomic range/structure commands,
+  reference rewriting, additional formula functions, native XLSX styles/notes and
+  criteria formatting. Add policy-injected workbook services, HTTP/browser adapters,
+  bounded revision history and draft-preserving revision reconciliation. Document
+  the supported subset and keep React outside the framework-neutral root import.
+
+  Expand the workbench with named ranges, validation, protected ranges, find/replace,
+  extended formatting, structured clipboard relocation, saved bar/line/pie charts,
+  two-axis pivots and print views. Export native XLSX chart/pivot/cache objects and
+  typed validation/names/protection. Include localized optional sample workbooks.
+
 ## 0.2.0
 
 ### Minor Changes

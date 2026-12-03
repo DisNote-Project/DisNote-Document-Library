@@ -1,6 +1,6 @@
 {
   "name": "@disnote/sheets",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Standalone spreadsheet engine, optional React grid, revision services and database adapters.",
   "license": "Apache-2.0",
   "type": "module",
@@ -17,7 +17,11 @@
       "import": "./dist/formula.js",
       "default": "./dist/formula.js"
     },
-    "./samples": { "types": "./dist/samples.d.ts", "import": "./dist/samples.js", "default": "./dist/samples.js" },
+    "./samples": {
+      "types": "./dist/samples.d.ts",
+      "import": "./dist/samples.js",
+      "default": "./dist/samples.js"
+    },
     "./react": {
       "types": "./dist/react/index.d.ts",
       "import": "./dist/react/index.js",
@@ -62,9 +66,17 @@
     "README.md",
     "LICENSE"
   ],
-  "sideEffects": ["*.css"],
-  "peerDependencies": { "react": ">=18 <20" },
-  "peerDependenciesMeta": { "react": { "optional": true } },
+  "sideEffects": [
+    "*.css"
+  ],
+  "peerDependencies": {
+    "react": ">=18 <20"
+  },
+  "peerDependenciesMeta": {
+    "react": {
+      "optional": true
+    }
+  },
   "engines": {
     "node": ">=20.19"
   },
@@ -80,10 +92,18 @@
   },
   "typesVersions": {
     "*": {
-      "react": ["dist/react/index.d.ts"],
-      "browser": ["dist/browser.d.ts"],
-      "http": ["dist/http.d.ts"],
-      "samples": ["dist/samples.d.ts"],
+      "react": [
+        "dist/react/index.d.ts"
+      ],
+      "browser": [
+        "dist/browser.d.ts"
+      ],
+      "http": [
+        "dist/http.d.ts"
+      ],
+      "samples": [
+        "dist/samples.d.ts"
+      ],
       "formula": [
         "dist/formula.d.ts"
       ],
