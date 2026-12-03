@@ -1,4 +1,5 @@
-import { expandCellRange, normalizeCellAddress } from "./address.js";
+import { expandCellRange, normalizeCellAddress, parseCellAddress } from "./address.js";
+import { spreadsheetFunction, SpreadsheetFunctionError } from "./functions.js";
 import { FORMULA_ERROR_VALUES, SPREADSHEET_ERRORS, SPREADSHEET_LIMITS } from "./constants.js";
 import type { CellScalar, SpreadsheetWorkbook, Worksheet } from "./model.js";
 import { findSheet } from "./workbook.js";
@@ -27,6 +28,7 @@ type Expression =
   | { kind: "range"; start: Extract<Expression, { kind: "reference" }>; end: Extract<Expression, { kind: "reference" }> }
   | { kind: "unary"; operator: "+" | "-" | "%"; value: Expression }
   | { kind: "binary"; operator: string; left: Expression; right: Expression }
+  | { kind: "named"; name: string }
   | { kind: "function"; name: string; arguments: Expression[] };
 
 interface Token {
@@ -37,6 +39,12 @@ interface Token {
 export function evaluateCell(workbook: SpreadsheetWorkbook, sheetId: string, address: string, options: FormulaEvaluationOptions = {}): FormulaEvaluation {
   const engine = new FormulaEngine(workbook, options);
   return engine.cell(sheetId, normalizeCellAddress(address));
+}
+
+/** Reuse within one immutable snapshot so dependent cells share memoized calculation. */
+export function createWorkbookEvaluator(workbook: SpreadsheetWorkbook, options: FormulaEvaluationOptions = {}): { cell(sheetId: string, address: string): FormulaEvaluation; formula(sheetId: string, formula: string): FormulaEvaluation } {
+  const engine = new FormulaEngine(workbook, options);
+  return { cell: (sheetId, address) => engine.cell(sheetId, normalizeCellAddress(address)), formula: (sheetId, formula) => engine.formula(sheetId, formula) };
 }
 
 export function evaluateFormula(workbook: SpreadsheetWorkbook, sheetId: string, formula: string, options: FormulaEvaluationOptions = {}): FormulaEvaluation {
@@ -58,6 +66,7 @@ class FormulaEngine {
     const cached = this.memo.get(key);
     if (cached) return cached;
     if (this.active.has(key)) return { value: null, error: FORMULA_ERROR_VALUES.CYCLE };
+    if (this.active.size >= SPREADSHEET_LIMITS.MAX_FORMULA_DEPTH) return { value: null, error: FORMULA_ERROR_VALUES.LIMIT };
     const sheet = this.workbook.sheets.find((candidate) => candidate.id === sheetId);
     if (!sheet) return { value: null, error: FORMULA_ERROR_VALUES.REF };
     const cell = sheet.cells[address];
@@ -72,18 +81,27 @@ class FormulaEngine {
   formula(sheetId: string, formula: string): FormulaEvaluation {
     try {
       if (!formula.startsWith("=") || formula.length > SPREADSHEET_LIMITS.MAX_FORMULA_LENGTH) throw new FormulaFailure(FORMULA_ERROR_VALUES.PARSE);
+      if (/#REF!/u.test(formula.replace(/"(?:[^"]|"")*"/gu, ""))) throw new FormulaFailure(FORMULA_ERROR_VALUES.REF);
       const expression = new FormulaParser(formula.slice(1)).parse();
       const value = this.evaluate(expression, sheetId, 0);
       if (Array.isArray(value)) throw new FormulaFailure(FORMULA_ERROR_VALUES.VALUE);
       return { value };
     } catch (error) {
-      return { value: null, error: error instanceof FormulaFailure ? error.code : FORMULA_ERROR_VALUES.VALUE };
+      return { value: null, error: error instanceof FormulaFailure ? error.code : error instanceof SpreadsheetFunctionError ? error.message : FORMULA_ERROR_VALUES.VALUE };
     }
   }
 
   private evaluate(expression: Expression, sheetId: string, depth: number): FormulaValue {
     if (depth > SPREADSHEET_LIMITS.MAX_FORMULA_DEPTH) throw new FormulaFailure(FORMULA_ERROR_VALUES.LIMIT);
     if (expression.kind === "literal") return expression.value;
+    if (expression.kind === "named") {
+      const named = this.workbook.namedRanges?.find(item => item.name.toLowerCase() === expression.name.toLowerCase());
+      if (!named) throw new FormulaFailure(FORMULA_ERROR_VALUES.NAME);
+      if (named.range.start === named.range.end) { const result = this.cell(named.sheetId, named.range.start); if (result.error) throw new FormulaFailure(result.error); return result.value; }
+      const name = this.workbook.sheets.find(sheet => sheet.id === named.sheetId)?.name;
+      if (!name) throw new FormulaFailure(FORMULA_ERROR_VALUES.REF);
+      return this.range({ kind: "range", start: { kind: "reference", sheet: name, address: named.range.start }, end: { kind: "reference", sheet: name, address: named.range.end } }, sheetId);
+    }
     if (expression.kind === "reference") return this.reference(expression, sheetId);
     if (expression.kind === "range") return this.range(expression, sheetId);
     if (expression.kind === "unary") {
@@ -105,15 +123,22 @@ class FormulaEngine {
     const startSheet = resolveSheet(this.workbook, currentSheetId, range.start.sheet);
     const endSheet = resolveSheet(this.workbook, currentSheetId, range.end.sheet ?? range.start.sheet);
     if (startSheet.id !== endSheet.id) throw new FormulaFailure(FORMULA_ERROR_VALUES.REF);
-    return expandCellRange({ start: range.start.address, end: range.end.address }).map((address) => {
+    const width = Math.abs(parseCellAddress(range.end.address).column - parseCellAddress(range.start.address).column) + 1;
+    const values = expandCellRange({ start: range.start.address, end: range.end.address }).map((address) => {
       const result = this.cell(startSheet.id, address);
       if (result.error) throw new FormulaFailure(result.error);
       return result.value;
     });
+    return Array.from({ length: values.length / width }, (_, row) => values.slice(row * width, (row + 1) * width));
   }
 
   private call(expression: Extract<Expression, { kind: "function" }>, sheetId: string, depth: number): FormulaValue {
     const name = expression.name.toUpperCase();
+    if (name === "IFERROR" || name === "ISERROR") {
+      if (expression.arguments.length !== (name === "IFERROR" ? 2 : 1)) throw new FormulaFailure(FORMULA_ERROR_VALUES.VALUE);
+      try { const value = this.evaluate(expression.arguments[0]!, sheetId, depth); return name === "ISERROR" ? false : value; }
+      catch { return name === "ISERROR" ? true : this.evaluate(expression.arguments[1]!, sheetId, depth); }
+    }
     if (name === "IF") {
       if (expression.arguments.length < 2 || expression.arguments.length > 3) throw new FormulaFailure(FORMULA_ERROR_VALUES.VALUE);
       return truthy(this.evaluate(expression.arguments[0]!, sheetId, depth))
@@ -200,7 +225,7 @@ class FormulaParser {
       if (token.value.toUpperCase() === "TRUE") expression = { kind: "literal", value: true };
       else if (token.value.toUpperCase() === "FALSE") expression = { kind: "literal", value: false };
       else if (this.peek().value === "(") expression = this.functionCall(token.value);
-      else throw new FormulaFailure(FORMULA_ERROR_VALUES.NAME);
+      else expression = { kind: "named", name: token.value };
     } else if (token.value === "(") {
       expression = this.comparison();
       this.expect(")");
@@ -230,10 +255,11 @@ class FormulaParser {
 }
 
 function tokenize(source: string): Token[] {
-  const pattern = /\s*(?:(\d+(?:\.\d+)?)|("(?:[^"]|"")*")|('(?:[^']|'')+'!\$?[A-Za-z]{1,3}\$?[1-9][0-9]*|(?:[A-Za-z_][A-Za-z0-9_.]*!)?\$?[A-Za-z]{1,3}\$?[1-9][0-9]*)|([A-Za-z_][A-Za-z0-9_.]*)|(<>|<=|>=|[+\-*/^&%=<>:,()]))/gy;
+  const pattern = /\s*(?:((?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?)|("(?:[^"]|"")*")|((?:'(?:[^']|'')+'!\$?[A-Za-z]{1,3}\$?[1-9][0-9]*|(?:[A-Za-z_][A-Za-z0-9_.]*!)?\$?[A-Za-z]{1,3}\$?[1-9][0-9]*)(?![A-Za-z0-9_.(]))|([A-Za-z_][A-Za-z0-9_.]*)|(<>|<=|>=|[+\-*/^&%=<>:,()]))/gy;
   const tokens: Token[] = [];
   let offset = 0;
   while (offset < source.length) {
+    if (!source.slice(offset).trim()) break;
     pattern.lastIndex = offset;
     const match = pattern.exec(source);
     if (!match || match.index !== offset) throw new FormulaFailure(FORMULA_ERROR_VALUES.PARSE);
@@ -281,6 +307,8 @@ function binary(operator: string, left: FormulaValue, right: FormulaValue): Cell
 }
 
 function builtIn(name: string, arguments_: readonly FormulaValue[]): FormulaValue {
+  const extended = spreadsheetFunction(name, arguments_);
+  if (extended.handled) return extended.value;
   const values: CellScalar[] = [];
   for (const argument of arguments_) flattenValue(argument, values);
   if (name === "SUM") return finite(values.reduce<number>((sum, value) => sum + numericOrZero(value), 0));

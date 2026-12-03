@@ -16,7 +16,7 @@
 | React Native editor bridge | `@disnote/core/mobile` |
 | Standalone workbook | `@disnote/sheets` |
 
-Manifest hiện tại: core `0.7.0`, React `0.1.0`, sheets `0.1.0`. Root là private. Node tối thiểu theo manifest là `20.19`; React peer là `18.3` hoặc `19`. Đây không phải xác nhận các phiên bản đã có trên npm.
+Manifest hiện tại: core `0.8.0`, React `0.2.0`, sheets `0.2.0`. Root là private. Node tối thiểu theo manifest là `20.19`; React peer là `18.3` hoặc `19`. Đây không phải xác nhận các phiên bản đã có trên npm.
 
 Nếu phiên bản tương ứng đã được phát hành:
 
@@ -346,7 +346,31 @@ workbook = setCell(workbook, sheetId, 'A3', { formula: '=SUM(A1:A2)' });
 const value = evaluateCell(workbook, sheetId, 'A3');
 ```
 
-Workbook là model riêng, không nhét vào document block để biến thành nguồn dữ liệu thứ hai. Package có subpath import/export, persistence và adapter MongoDB/PostgreSQL. Host cung cấp grid UI. Không giả định hỗ trợ toàn bộ hàm Excel, macros hoặc giữ nguyên mọi định dạng XLSX ngoài subset đang triển khai.
+Workbook là model riêng, không nhét vào document block để biến thành nguồn dữ liệu thứ hai. Package có subpath import/export, persistence, adapter MongoDB/PostgreSQL và React grid tùy chọn:
+
+```tsx
+import { SpreadsheetEditor } from '@disnote/sheets/react';
+import { createWorkbookHttpTransport } from '@disnote/sheets/http';
+import '@disnote/sheets/styles.css';
+
+// Tạo một lần bằng useMemo trong component của host.
+const transport = createWorkbookHttpTransport('/api/workbooks/budget');
+<SpreadsheetEditor initialWorkbook={workbook} transport={transport} locale="vi" />;
+```
+
+Không truyền transport nếu chỉ cần editor cục bộ. `onChange` nhận draft, không chứng minh đã lưu. `initialWorkbook` chỉ dùng lúc khởi tạo; thay component key khi thay workbook. Giữ transport/draftStore ổn định qua các lần render.
+
+Backend composition root tạo `RevisionWorkbookRepository` từ adapter MongoDB/PostgreSQL đã initialize, inject `WorkbookPolicy` vào `WorkbookService`, rồi mount `createWorkbookHttpHandler({service, authenticate, prefix: '/api/workbooks/'})`. `authenticate` lấy subject từ session/token đã verify; không tin actor trong body. Host chịu trách nhiệm CSRF, tenant/resource ownership, hạn mức và lifecycle kết nối. Policy được kiểm tra lại cho read/create/write/history/restore. Restore cần cả manage và write.
+
+Transport đọc và lưu theo revision CAS, có `/history` và `/restore`. Session chỉ tự merge thay đổi không giao nhau; cùng ô hoặc cấu trúc xung đột giữ draft và yêu cầu quyết định. Lỗi mạng giữ nguyên request/idempotency key cho retry. Subscribe chỉ là hint; polling đọc lại qua policy vẫn hoạt động khi notification bị mất. Đây là revision reconciliation, không phải CRDT chỉnh sửa từng phím hay presence cursor.
+
+`@disnote/sheets/browser` cung cấp `IndexedDBWorkbookStateRepository` và `BrowserWorkbookDraftStore`. Draft store phải dùng namespace account/tenant/tab do host cấp; dọn khi đăng xuất và áp dụng chính sách local-data của ứng dụng. Có thể inject store riêng. IndexedDB CAS thực hiện trong một readwrite transaction. Không lấy dữ liệu trong browser làm bằng chứng server đã chấp nhận.
+
+Grid có chọn vùng, bàn phím/IME, clipboard có công thức/style/notes, cut/paste cập nhật tham chiếu, điền công thức/chuỗi số, undo/redo, quản lý sheet, chèn/xóa/ẩn hàng cột, sort/filter, merge/freeze, resize, ghi chú, font/border/alignment, tìm/thay thế, vùng đặt tên, validation số/ngày/danh sách, bảo vệ vùng và in/PDF. Chart bar/line/pie và pivot hai chiều lưu cấu hình trong workbook. Các text giao diện có vi/en và override dictionary. XLSX xuất style/notes/conditional rules, defined names, validation, protection, chart và pivot/cache vào OOXML thật; snapshot được kiểm checksum toàn archive. Thay đổi validation/protection yêu cầu quyền `manage` tại service. VBA/macros, external links, toàn bộ hàm Excel, chỉnh sửa/import mọi chart/pivot bên ngoài và mọi bố cục Word/Excel vẫn chưa thuộc phạm vi tương thích đã chứng minh.
+
+Demo ứng dụng chính ở repository `DisNote-Document-Demo`: `npm run dev:sheets`, mở `http://127.0.0.1:4173/#sheets`. Mẫu từ `@disnote/sheets/samples` có Sales/Budget/Formulas, named ranges, validation và analysis. Demo ưu tiên API Mongo khi khả dụng; nếu server chưa chạy thì hiển thị rõ chế độ IndexedDB. Đây là demo local với owner cố định, không phải production authentication. Tạo mẫu mới giữ workbook cũ theo ID trong URL. Xem ledger `SHEET-DEMO-*` ở ARCHITECTURE, mục 19.
+
+History giữ tối đa 50 phiên bản, tự loại phiên bản cũ để state không vượt 12 MiB; receipts giữ 256 operation gần nhất. Retry chỉ có bảo đảm trong cửa sổ retention đó. Lịch sử lưu trữ dài hạn cần repository chuẩn hóa của host.
 
 ## 10. Chạy ví dụ và kiểm tra
 
@@ -369,7 +393,7 @@ React reference demo:
 npm run dev --workspace @disnote/react-demo -- --host 127.0.0.1 --port 4173
 ```
 
-Các route lab `/parity` và `/mobile-editor` phục vụ tham chiếu. Ví dụ allow-all/mock chỉ dùng để học luồng; thay bằng backend policy thật trước deployment.
+Các route lab `/parity`, `/mobile-editor` và `/sheets` phục vụ tham chiếu. `/sheets` lưu IndexedDB, đồng bộ hint giữa tab, giữ draft theo tab và có history/restore. Ví dụ allow-all/mock chỉ dùng để học luồng; thay bằng backend policy thật trước deployment. Khi loopback không khả dụng nhưng Chrome có sẵn, chạy `npm run test:e2e:static` sau build: fixture phục vụ production assets bằng request interception, không tạo HTTP server.
 
 ## 11. Phát hành npm
 

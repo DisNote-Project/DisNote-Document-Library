@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./fixtures.js";
 
 test("database CRUD survives reload and all six views render records", async ({ page }) => {
   await page.goto("/parity");
@@ -8,7 +8,8 @@ test("database CRUD survives reload and all six views render records", async ({ 
   const form = database.getByRole("form", { name: "Sửa bản ghi" });
   await form.getByLabel("Tiêu đề", { exact: true }).fill("Browser task");
   await form.getByRole("combobox", { name: "Bảng Kanban", exact: true }).selectOption("done");
-  await form.getByLabel("Lịch", { exact: true }).fill("2026-10-15");
+  const calendarDate = await page.evaluate(() => { const date = new Date(); return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-15`; });
+  await form.getByLabel("Lịch", { exact: true }).fill(calendarDate);
   await form.getByRole("button", { name: "Lưu", exact: true }).click();
   await expect(database.getByRole("cell", { name: "Browser task", exact: true })).toBeVisible();
   await page.reload();

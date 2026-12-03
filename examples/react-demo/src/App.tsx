@@ -11,6 +11,7 @@ import { articleRegistry } from "@disnote/core";
 import { PARITY_ROUTES } from "./parity/constants.js";
 
 const EditorPanel = lazy(() => import("./EditorPanel.js"));
+const SheetsLab = lazy(() => import("./SheetsLab.js").then(module => ({ default: module.SheetsLab })));
 const ParityLab = lazy(() => import("./ParityLab.js").then(module => ({ default: module.ParityLab })));
 const MobileEditorLab = lazy(() => import("./parity/MobileEditorLab.js").then(module => ({ default: module.MobileEditorLab })));
 
@@ -25,6 +26,7 @@ const initialDocument = createDocument({
 export function App(): JSX.Element {
   const [doc, setDoc] = useState<DisNoteDocument>(initialDocument);
   const [dark, setDark] = useState(false);
+  if (window.location.pathname === PARITY_ROUTES.SHEETS) return <Suspense fallback={null}><SheetsLab /></Suspense>;
   if (window.location.pathname === PARITY_ROUTES.LAB) return <Suspense fallback={null}><ParityLab /></Suspense>;
   if (window.location.pathname === PARITY_ROUTES.MOBILE) return <Suspense fallback={null}><MobileEditorLab /></Suspense>;
 

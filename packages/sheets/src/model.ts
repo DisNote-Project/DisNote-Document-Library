@@ -13,7 +13,15 @@ export interface CellStyle {
   verticalAlign?: "top" | "middle" | "bottom";
   wrap?: boolean;
   numberFormat?: string;
+  fontSize?: number;
+  fontFamily?: string;
+  border?: { color: string; style: "thin" | "medium" | "dashed" };
 }
+
+export type SheetAggregate = "sum" | "count" | "average" | "min" | "max";
+export interface SavedSheetAnalysis { id: string; title: string; kind: "chart" | "pivot"; range: CellRange; rowColumn: number; valueColumn: number; columnColumn?: number; aggregate: SheetAggregate; header?: boolean; chartType?: "bar" | "line" | "pie" }
+export type SheetValidationRule = { id: string; range: CellRange; allowBlank?: boolean } & ({ kind: "list"; values: string[] } | { kind: "number"; minimum?: number; maximum?: number } | { kind: "date"; minimum?: string; maximum?: string });
+export interface NamedSheetRange { name: string; sheetId: string; range: CellRange }
 
 export interface SpreadsheetCell {
   value?: CellScalar;
@@ -45,6 +53,10 @@ export interface Worksheet {
   frozenRows?: number;
   frozenColumns?: number;
   hidden?: boolean;
+  conditionalFormats?: { range: CellRange; criterion: CellScalar; style: CellStyle }[];
+  validations?: SheetValidationRule[];
+  protection?: { enabled: boolean; ranges: CellRange[] };
+  analyses?: SavedSheetAnalysis[];
 }
 
 export interface WorkbookMetadata {
@@ -65,6 +77,7 @@ export interface SpreadsheetWorkbook {
   activeSheetId: string;
   sheets: Worksheet[];
   metadata: WorkbookMetadata;
+  namedRanges?: NamedSheetRange[];
 }
 
 export interface CreateWorkbookInput {

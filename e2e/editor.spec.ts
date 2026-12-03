@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./fixtures.js";
 
 function editor(page: import("@playwright/test").Page) {
   return page.locator("[contenteditable]").first();

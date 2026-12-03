@@ -23,7 +23,7 @@ DisNote sở hữu định dạng tài liệu bền vững, validation, migratio
 |---|---|---|
 | `@disnote/core` | Document model, registry, builders, validation và các subpath chuyên biệt | Đăng nhập, vận hành API và database của sản phẩm |
 | `@disnote/react` | Editor/view facade cho React, runtime dependencies và CSS | Tự lưu dữ liệu hoặc quyết định quyền truy cập |
-| `@disnote/sheets` | Engine workbook độc lập, công thức, chuyển đổi và persistence ports | Giao diện bảng tính hoàn chỉnh |
+| `@disnote/sheets` | Engine workbook độc lập, React grid tùy chọn, công thức, XLSX, persistence và HTTP ports | Authentication/tenant policy/deployment của host; toàn bộ tính năng Excel |
 | `sdks/flutter` | Dart model, renderer, editor bridge, Nest client và session | Editor Dart thuần tương đương BlockNote |
 | `../DisNote-Go-SDK` | Model, validation, canonical checksum, revision, Gin/Fx và storage | Toàn bộ tính năng của nền tảng TypeScript |
 
@@ -381,3 +381,73 @@ Việc tách aggregate thành các bảng `documents`, `revisions`, `receipts` l
 | Host | Ứng dụng đang tích hợp thư viện: frontend, backend hoặc composition root của bạn |
 | Bridge | Kênh message giữa Flutter/native container và trang React editor |
 | Publish | Chọn revision được public reader nhìn thấy; khác với lưu bản nháp |
+
+## 18. Document + Sheets completion ledger — 02/12/2026
+
+Yêu cầu nguồn: hoàn thiện các thiếu sót được audit ở document kiểu Notion và sheet kiểu Excel. Đây là thư viện có các thành phần tích hợp; toàn bộ sản phẩm Notion/Excel không phải một acceptance criterion có thể suy ra từ tên tính năng. Trạng thái dưới đây tách rõ hành vi trong thư viện và deployment của host.
+
+| ID | Hành vi | UI / API / policy / persistence / event / test | Trạng thái |
+|---|---|---|---|
+| COMPLETE-DOC-01 | Giữ editor block, page tree, comments, revision, database views và offline/collaboration hiện có | Các module document giữ nguyên; regression Node và browser production-assets qua `e2e/fixtures.ts` | Partial ở mức toàn bộ Notion; kiểm tra hồi quy ghi ở evidence bên dưới |
+| COMPLETE-SHEET-01 | Sheet độc lập có React grid vi/en | `src/react/SpreadsheetEditor`, `SpreadsheetGrid`, `messages`; optional `@disnote/sheets/react` và CSS, root không import React | Proven ở build và các browser cases ghi bên dưới |
+| COMPLETE-SHEET-02 | Chọn vùng, bàn phím, clipboard, fill, undo/redo | Grid/hook; `commands`, `clipboard`, `references`; batch atomic, anchors và structural reference rewrite có regression | Proven ở engine; browser range fill/edit/undo có evidence riêng |
+| COMPLETE-SHEET-03 | Sheet CRUD, row/column edits, merge/freeze, sizes, notes, sort/filter | React controls; immutable workbook commands; sparse dimension layout; validation trước persistence | Partial: engine/build kiểm chứng; chưa có exhaustive browser case cho mọi control và IME/device |
+| COMPLETE-SHEET-04 | Mở rộng công thức | `functions.ts`, matrix ranges, criteria, lookup, text, date, arithmetic, lazy error handling và shared evaluator | Proven cho tested subset; toàn bộ hàm/semantics Excel chưa hoàn thành |
+| COMPLETE-SHEET-05 | CSV/XLSX có style, notes, calculated cache và conditional rules | Native OOXML adapters; whole-archive fingerprint; stale canonical snapshot bị từ chối; external-style/no-snapshot và comment-edit tests | Proven ở byte/semantic round-trip; desktop Excel/LibreOffice visual corpus chưa kiểm chứng |
+| COMPLETE-SHEET-06 | Save/read có policy và CAS | `WorkbookService` inject policy; `http.ts` authenticates before dispatch, body/path limits, generic server errors; repository CAS/idempotency; policy revocation/HTTP regressions | Proven ở injected service + Request/Response; host production mount/auth còn blocked |
+| COMPLETE-SHEET-07 | Lịch sử và restore tạo revision mới | HTTP history/restore, optional transport, React history; manage + write policy; immutable snapshots, bounded state, retry key | Proven ở service/session tests; browser history case ghi riêng nếu chạy |
+| COMPLETE-SHEET-08 | Đồng bộ không ghi đè draft | Session merge disjoint cells, explicit conflict choices, subscribe hint + polling; reads qua policy; IndexedDB transaction CAS; BroadcastChannel demo | Proven ở unit và hai-page browser demo; không phải CRDT/presence, network/live DB còn blocked |
+| COMPLETE-SHEET-09 | Giữ draft khi offline/lỗi/reload | Injected `WorkbookDraftStore`, account/tenant/tab namespace; browser draft store; unknown-commit retries giữ request/key; clear sau acknowledgement | Proven ở session recovery tests; quota/private-mode/full browser crash chưa kiểm chứng |
+| COMPLETE-SHEET-10 | Chart và pivot | `analytics.ts`, `AnalysisPanel`: group/count/sum/average/min/max và bar chart; React controls | Partial: projection cơ bản; không phải native Excel chart/PivotTable object và không xuất những object đó |
+| COMPLETE-SHEET-11 | Đóng gói và hướng dẫn tích hợp | Public exports, optional React peer, CSS side effects, browser/http subpaths, demo `/sheets`, TypeScript guide và package README | Build/pack targets được kiểm; chưa publish |
+| COMPLETE-PLATFORM-01 | Live DB, authenticated production, native SDK parity và file compatibility đầy đủ | Cần môi trường host/database/toolchain và corpus thực tế; thư viện không tự triển khai host policy | Blocked/partial; không gộp vào Node/browser fixture passes |
+
+Implementation map: workbook domain ở `packages/sheets/src/{model,validation,workbook,commands,references,formula,functions,analytics,clipboard}.ts`; application/session ở `{service,session}.ts`; ports/adapters ở `{persistence,persistence-mongodb,persistence-postgres,browser,http}.ts`; OOXML ở `{import-export,xlsx-styles,xlsx-notes}.ts`; React ở `src/react`; demo ở `examples/react-demo/src/SheetsLab.tsx`; tests ở `packages/sheets/test/completion.test.ts` và `e2e/sheets.spec.ts`.
+
+History giữ tối đa 50 versions và state envelope 12 MiB; repository tự bỏ các bản cũ trước khi vượt budget. Idempotency giữ 256 receipts. Retry cùng key với payload khác bị từ chối. Những giới hạn này là một phần contract, không thay thế lưu trữ lịch sử chuẩn hóa/backup của host.
+
+Browser fixture `e2e/static.config.ts` chạy Chrome với desktop và Pixel viewport, phục vụ Vite production assets bằng Playwright request interception. Đây là browser thật với IndexedDB/BroadcastChannel thật; không phải bằng chứng HTTP server, production auth, MongoDB/PostgreSQL hay WebSocket Internet. Các kết quả phải được cập nhật từ lượt chạy hiện tại.
+
+**Evidence mới, 02/12/2026:** `npm run verify` exit 0, gồm typecheck, lint, 232 Node tests (223 pass, 9 configured skips, 0 fail), library build, Nest/collaboration example typechecks, Vite, Next.js và Storybook builds. 8 skips cần MongoDB và 1 skip cần loopback WebSocket. `npm run test:e2e:static -- --reporter=list`: 44 browser cases, 43 pass, 1 desktop skip của assertion chỉ áp dụng mobile, 0 fail; fixture kiểm tra không có uncaught page errors. Bao gồm 14 ca sheet qua desktop/mobile: edit/recalculate/save/reload, range fill/undo, two-page revision sync, vi/en/viewport containment, chart/conditional/history restore, native clipboard và giữ local draft khi remote sửa cùng ô. Document regression bao gồm editor/IME/clipboard/math, CRUD/six database views, comments, offline/queue, Yjs convergence, synced sources, page tree/trash/restore, history và mobile bridge. Ngày calendar trong test được lấy theo tháng hiện tại để tránh fixture cũ theo tháng 10.
+
+`npm run release:pack-check` exit 0 cho core/react/sheets; sheet tarball inventory có 128 files, bao gồm CSS và JS/declarations cho các public exports. Strict TypeScript check riêng cho SheetsLab và browser fixtures/specs exit 0. `git diff --check` và lint bổ sung e2e exit 0. Screenshot desktop/Pixel sheet đã được xem. Các file log tạm trong workspace `tmp/document-library-completion-*` là bằng chứng chạy; các giới hạn production/live DB/native/file-corpus phía trên vẫn mở. Không commit, push, publish hay deploy trong lượt này.
+## 19. Expanded Sheets and main demo - 02/12/2026
+
+This checkpoint supersedes section 18's chart/pivot export limitation. Native
+objects are now exported; external editing/import compatibility remains bounded.
+Source requirement: complete the standalone Sheet module and update the main demo.
+
+| ID | Accepted behavior | Implementation and applicable boundaries | Evidence / status |
+|---|---|---|---|
+| SHEET-DEMO-01 | Main demo exposes Sheets and a usable sample | DemoRoot navigation `#sheets`, SheetsWorkspace, localized sample Sales/Budget/Formulas; root engine remains independent of document/React | Proven: main demo desktop/mobile browser route, live calculation, edit/save/reload |
+| SHEET-DEMO-02 | Rich worksheet editing | WorkbookTools, grid/CellEditor, formatting, clone/reorder/hide, rows/columns, search/replace, print; commands preserve immutability and references | Engine regressions and build pass; focused browser proofs for edit/search/validation/protection; exhaustive device/accessibility matrix partial |
+| SHEET-DEMO-03 | Named ranges and additional formulas | Model/validation, formula/functions, workbench; names survive structure changes and XLSX; criteria/statistical/financial subset | Proven unit cases include SUMIFS/COUNTIFS/MAXIFS/LOG10 and named formulas; not every Excel function |
+| SHEET-DEMO-04 | Typed validation and protected ranges | UI selects/date editors; rules enforced by commands, persistence and WorkbookService. Changing validation/protection requires manage policy; a client cannot remove a rule and bypass the policy | Proven service bypass regressions and browser validation/protection/read-only cases |
+| SHEET-DEMO-05 | Clipboard retains metadata and moves references | Structured clipboard MIME, relative copy, delayed cut, atomic relocate, stale source rejection; grid batches commands | Proven engine regressions; OS clipboard/device coverage remains partial |
+| SHEET-DEMO-06 | Saved charts and two-axis pivot | AnalysisPanel persists range/group/aggregate/title/type; bar/line/pie; live data projections | Proven sample/pivot unit and browser configuration/reload |
+| SHEET-DEMO-07 | Actual native XLSX chart/pivot export | xlsx-analyses creates chart drawings/relations, pivotTable/cacheDefinition/cacheRecords and helper projections; xlsx-features handles names/validation/protection; styles support fonts/borders | Proven byte/snapshot/semantic tests and independent openpyxl reads: 3 chart types, 1 pivot, 6 cache records, 2 names, cached revenue 9305. No desktop Excel/LibreOffice visual proof |
+| SHEET-DEMO-08 | Explicit persistence mode in main demo | API preferred; Mongo router uses isolated collection/revision service/local demo identity; unavailable server uses IndexedDB CAS/drafts and BroadcastChannel hints, visibly labeled; 401/403 never fall back to demo owner | Browser local storage and read/create denial cases pass. Mongo ping unavailable; live API/Mongo persistence is blocked, not inferred from browser tests |
+| SHEET-DEMO-09 | Packaging, bilingual docs and visible preview | Optional samples export, CSS feature file, bundled tarball installed in main demo, README/TypeScript guide | Library/main builds, lint, tests and pack succeed. Vite reports ready at 127.0.0.1:4173; integrated preview timed out and native browser control was policy-blocked, so user-visible live-page verification is blocked |
+
+Implementation map: engine `packages/sheets/src/{model,validation,rules,workbench,commands,clipboard,formula,functions}.ts`; presentation/printing in `{presentation,printing}.ts`; native files in `{import-export,xlsx-analyses,xlsx-features,xlsx-styles,xlsx-notes}.ts`; UI in `src/react`, styles in `styles.css` and `features.css`; localized fixture in `samples.ts`. Main demo: `../DisNote-Document-Demo/src/features/sheets/`, `src/app/DemoRoot.tsx`, `src/shared/i18n`, `server/sheets/`, `e2e/sheets*`.
+
+Fresh evidence: library `npm run build` and `npm run lint` exit 0; `npm test`
+240 total, 231 pass, 9 explicit environment skips, 0 fail. Library production-asset
+browser suite: 43 pass, 1 viewport-only skip, 0 fail; Storybook build passes.
+Main demo `npm run build` exits 0; `npm run test:e2e:sheets -- --reporter=list`
+16/16 desktop/mobile cases pass with no uncaught page errors. These browser tests
+serve production assets through request interception with real IndexedDB; they
+do not prove live HTTP/Mongo. Main demo unit suite: one pass, one Mongo skip.
+Independent reader: `python scripts/verify-sheet-xlsx.py ../tmp/disnote-native-types.xlsx 3`.
+An openpyxl-resaved external file also semantically imports names/validation and
+recalculates total 9305. Logs are in workspace `tmp/sheet-final-*`,
+`tmp/sheet-expansion-browser.log`, `tmp/sheet-expansion-storybook.log`.
+
+The aggregate `npm run verify` is **blocked** at the unchanged Next example's
+Windows EPERM mkdir for `.next/server/app/_not-found.segments/_not-found`;
+an isolated retry after archiving generated output fails the same way. This is
+not recorded as a passing gate. Main Vite demo and library build/test are separate.
+MongoDB was unreachable; production sessions/tenant policy, native SDK parity,
+VBA/macros, all Excel semantics, external chart/pivot model import, arbitrary
+file fidelity and desktop application visual compatibility remain open.
+No commit, push, registry publish or deployment performed.

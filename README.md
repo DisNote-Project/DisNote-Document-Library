@@ -18,7 +18,7 @@ storage contracts và SDK Flutter/Go. Spreadsheet là engine độc lập.
 |---|---|
 | @disnote/core | Model, validation và các subpath editor/renderer/storage |
 | @disnote/react | Facade editor React và CSS |
-| @disnote/sheets | Headless spreadsheet engine |
+| @disnote/sheets | Engine bảng tính độc lập, React grid tùy chọn, persistence và HTTP adapters |
 | sdks/flutter | Package Dart/Flutter disnote_flutter |
 | ../DisNote-Go-SDK | Module Go độc lập cho backend |
 

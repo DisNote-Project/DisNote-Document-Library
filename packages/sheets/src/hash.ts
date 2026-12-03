@@ -9,9 +9,9 @@ const HASH_CONSTANTS = [
   0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
 ];
 
-export function sha256Hex(message: string): string {
+export function sha256Hex(message: string | Uint8Array): string {
   const state = [0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19];
-  const bytes = [...new TextEncoder().encode(message)];
+  const bytes = [...(typeof message === "string" ? new TextEncoder().encode(message) : message)];
   const bitLength = bytes.length * 8;
   bytes.push(0x80);
   while (bytes.length % 64 !== 56) bytes.push(0);

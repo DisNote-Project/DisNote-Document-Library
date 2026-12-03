@@ -2,6 +2,7 @@ import { normalizeCellAddress, parseCellAddress } from "./address.js";
 import { SPREADSHEET_ERRORS, SPREADSHEET_LIMITS, SPREADSHEET_SCHEMA_VERSION } from "./constants.js";
 import type { CreateWorkbookInput, SpreadsheetCell, SpreadsheetWorkbook, Worksheet } from "./model.js";
 import { assertWorkbook } from "./validation.js";
+import { rewriteReferences } from "./references.js";
 
 export interface WorkbookMutationOptions {
   now?: string;
@@ -49,7 +50,9 @@ export function addSheet(workbook: SpreadsheetWorkbook, sheet: Worksheet, option
 }
 
 export function renameSheet(workbook: SpreadsheetWorkbook, sheetId: string, name: string, options: WorkbookMutationOptions = {}): SpreadsheetWorkbook {
-  return mutate(workbook, options, (draft) => { requireSheet(draft, sheetId).name = name; });
+  return mutate(workbook, options, (draft) => { const sheet = requireSheet(draft, sheetId), previous = sheet.name; sheet.name = name;
+    for (const current of draft.sheets) for (const cell of Object.values(current.cells)) if (cell.formula) cell.formula = rewriteReferences(cell.formula, reference => ({ row: reference.row, column: reference.column, ...(reference.sheet?.toLowerCase() === previous.toLowerCase() ? { sheet: name } : {}) }));
+  });
 }
 
 export function removeSheet(workbook: SpreadsheetWorkbook, sheetId: string, options: WorkbookMutationOptions = {}): SpreadsheetWorkbook {
@@ -58,6 +61,9 @@ export function removeSheet(workbook: SpreadsheetWorkbook, sheetId: string, opti
     const index = draft.sheets.findIndex((sheet) => sheet.id === sheetId);
     if (index < 0) throw new Error(SPREADSHEET_ERRORS.SHEET_NOT_FOUND);
     draft.sheets.splice(index, 1);
+    draft.namedRanges = draft.namedRanges?.filter(range => range.sheetId !== sheetId);
+    const removed = workbook.sheets[index]!.name;
+    for (const current of draft.sheets) for (const cell of Object.values(current.cells)) if (cell.formula) cell.formula = rewriteReferences(cell.formula, reference => reference.sheet?.toLowerCase() === removed.toLowerCase() ? null : { row: reference.row, column: reference.column });
     if (draft.activeSheetId === sheetId) draft.activeSheetId = draft.sheets[0]!.id;
   });
 }

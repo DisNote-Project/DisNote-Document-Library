@@ -26,7 +26,7 @@ test("DisNote XLSX exact round-trip preserves canonical workbook state", () => {
   workbook.sheets[0]!.frozenRows = 1;
   const exported = exportXlsx(workbook);
   assert.ok(exported.bytes.byteLength > 1_000);
-  assert.ok(exported.diagnostics.some((diagnostic) => diagnostic.code === "xlsx-style-snapshot-only"));
+  assert.equal(exported.diagnostics.length, 0);
   const restored = importXlsx(exported.bytes, { now: NOW });
   assert.equal(restored.source, "embedded-canonical");
   assert.deepEqual(restored.workbook, workbook);
