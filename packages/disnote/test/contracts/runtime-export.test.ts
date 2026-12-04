@@ -1,13 +1,14 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 
 const repository = resolve(dirname(fileURLToPath(import.meta.url)), "../../../..");
 const canonical = join(repository, "contracts/go/v1");
+const goSdkRoot = resolve(repository, "../DisNote-Go-SDK");
 const runtimes = [
-  resolve(repository, "../DisNote-Go-SDK/testdata/contracts/v1"),
+  ...(existsSync(goSdkRoot) ? [join(goSdkRoot, "testdata/contracts/v1")] : []),
   join(repository, "sdks/flutter/test/fixtures/contracts/v1"),
 ];
 const manifest = JSON.parse(readFileSync(join(canonical, "manifest.json"), "utf8")) as {
