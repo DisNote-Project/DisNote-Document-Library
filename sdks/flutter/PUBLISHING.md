@@ -13,16 +13,18 @@ dart pub publish --dry-run
 ```
 
 Review `pubspec.yaml`, `CHANGELOG.md`, the archive inventory and public exports.
-For a first manual release, sign in with the pub.dev owner account and run:
+From the repository root, run the automated helper (which reads `version` directly
+from `pubspec.yaml`, skips re-uploading if already live on pub.dev, and pushes
+the matching git tag):
 
 ```bash
-dart pub publish
+npm run release:flutter
 ```
 
-For the configured OIDC workflow, authorize the GitHub repository and `pub.dev`
-environment in pub.dev, then push a tag matching the manifest exactly:
+Or for a manual release from `sdks/flutter`:
 
 ```bash
+dart pub publish --force
 git tag disnote_flutter-v0.2.0
 git push origin disnote_flutter-v0.2.0
 ```
