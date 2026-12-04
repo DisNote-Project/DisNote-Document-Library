@@ -51,6 +51,13 @@ session/CSRF/tenant controls. `createWorkbookHttpTransport` connects the editor.
 `WorkbookSession` auto-merges disjoint edits and retains competing drafts.
 Notifications carry only ID/revision; authorization is checked again on read.
 
+Optional AI editing is exposed from `@disnote/sheets/ai`. The host injects a
+provider-neutral completion client and the same `WorkbookPolicy` used by the
+server. `SpreadsheetAIService.preview` turns model output into bounded atomic
+`WorkbookCommand` values; `confirm` rejects a stale workbook revision. AI never
+writes storage directly. Save the confirmed workbook through `WorkbookService`
+with CAS and an idempotency key.
+
 History retains at most 50 versions within a 12 MiB state envelope; idempotency
 retains the latest 256 operations. Older history/receipts expire deliberately.
 Use normalized host storage for large archival histories. A reused receipt key

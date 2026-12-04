@@ -1,5 +1,14 @@
 # @disnote/core
 
+## 0.9.0
+
+### Minor Changes
+
+- Add authenticated, bounded HTTP adapters for document and workbook AI
+  preview/confirm flows. Validate canonical input before provider access and keep
+  provider credentials on the trusted host so Flutter and other clients can use AI
+  without embedding server secrets.
+
 ## 0.8.0
 
 ### Minor Changes

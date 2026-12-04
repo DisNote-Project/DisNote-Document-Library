@@ -20,4 +20,11 @@ Canonical DisNoteDocument JSON is the durable format. UI editability does not
 replace server authorization. Registry availability and platform fidelity depend
 on the selected adapter; see the guides before integration.
 
+`@disnote/core/search-ai` includes server-side OpenAI-compatible (including
+9Router), Anthropic and Gemini completion adapters plus a custom-client boundary.
+`@disnote/core/import-export/conversion` composes deterministic DOCX/Markdown,
+host-injected OCR and optional AI normalization. API keys remain the host's
+server-side responsibility; conversion warnings and AI previews must be reviewed
+before persistence.
+
 Apache-2.0. See LICENSE and THIRD_PARTY_NOTICES.md.

@@ -1,3 +1,9 @@
+# 0.2.0
+
+- Added typed standalone spreadsheet models, CAS client and responsive workbook view.
+- Added a trusted-host AI client for document and workbook preview/confirm flows.
+- Added a bilingual Flutter Web document/spreadsheet example and local-runtime build verification.
+
 # 0.1.1
 
 - Maintenance release synced with DisNote core schema updates and block type standardization.

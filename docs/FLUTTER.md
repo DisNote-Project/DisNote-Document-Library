@@ -17,7 +17,7 @@ SDK `disnote_flutter` ở `sdks/flutter` dùng canonical document chung với Re
 
 Không có full editor Dart thuần. Reader là projection an toàn; math/diagram/database/media có thể dùng source, card hoặc link thay UI tương tác web. Desktop Windows/macOS/Linux chưa được khai báo là nền tảng editor hỗ trợ.
 
-Manifest hiện tại khai báo Dart `>=3.13.0 <4.0.0`, Flutter `>=3.50.0`, package version `0.1.0`, `material_ui ^1.11.1`, `webview_flutter ^4.10.0`. Dùng bounds của checkout đang cài; không lấy version manifest làm bằng chứng pub.dev đã phát hành.
+Manifest hiện tại khai báo Dart `>=3.13.0 <4.0.0`, Flutter `>=3.50.0`, package version `0.1.1`, `material_ui ^1.11.1`, `webview_flutter ^4.10.0`. Dùng bounds của checkout đang cài; không lấy version manifest làm bằng chứng pub.dev đã phát hành.
 
 ## 2. Cài đặt
 
@@ -287,9 +287,19 @@ flutter analyze
 flutter test
 flutter test --platform chrome test/web_compile_test.dart
 dart pub publish --dry-run
+
+# Từ repository root, build và kiểm tra Flutter Web không cần localhost:
+npm run build:flutter:web
+npm run verify:flutter:web:runtime
 ```
 
 Widget/VM tests và Chrome compile không thay E2E API thật hoặc kiểm thử Android/iOS. Kiểm tra thêm: login/refresh, read-only policy, bridge wrong-origin, save/reload, concurrent edit/conflict, mất mạng, đổi trang, resize/rotate, IME, upload và thu hồi quyền.
+
+Web demo ở `sdks/flutter/example` có hai destination Document/Spreadsheet và
+chuyển đổi vi/en. Production build dùng `--no-web-resources-cdn`, vì vậy CanvasKit
+và runtime resources được đóng gói cùng artifact thay vì phụ thuộc DNS/CDN lúc
+khởi động. `DisNoteWorkbookView` chỉ dựng viewport có giới hạn; host không nên
+render toàn bộ giới hạn hàng/cột của workbook vào một lần.
 
 Nếu Flutter SDK bị chặn ghi lockfile hoặc thiếu browser/native toolchain, ghi nhận gate chưa chạy; không dùng kết quả lịch sử để tuyên bố đã pass.
 
@@ -611,3 +621,70 @@ Khi khởi động:
 6. Chỉ xóa local record sau receipt cho đúng draft generation hoặc quyết định bỏ của người dùng.
 
 Session không có API import toàn bộ pending key/base state tùy ý. Muốn khôi phục một operation đúng nguyên trạng, host cần coordinator/outbox riêng; không giả định gọi `acceptEditorChange` sẽ giữ nguyên key local đã lưu. Khi chỉ phục hồi nội dung vào một session đã load, đây là một thao tác edit mới với key mới, cần review base/server state trước.
+
+## 19. Tích hợp AI an toàn qua backend
+
+Flutter không gọi trực tiếp 9Router, OpenAI, Anthropic hoặc Gemini và không chứa
+provider API key. `DisNoteAiClient` chỉ gọi hai HTTP boundary của backend host:
+
+- `/api/content/ai/documents/{id}/preview|confirm`;
+- `/api/content/ai/workbooks/{id}/preview|confirm`.
+
+Backend dùng `createDocumentAIHttpHandler` và `createWorkbookAIHttpHandler`, lấy
+actor từ session/token đã verify, chạy policy và gọi provider bằng secret phía
+server. Preview chỉ là đề xuất. Sau confirm, app lưu document/workbook qua client
+CAS hiện có; conflict ở lần save cuối vẫn phải được hiển thị và xử lý.
+
+```dart
+final transport = DisNotePackageHttpTransport();
+final ai = DisNoteAiClient(
+  baseUri: Uri.parse(apiBaseUrl),
+  transport: transport,
+  headersProvider: () async => {
+    'authorization': 'Bearer ${await authSession.accessToken()}',
+  },
+);
+
+final preview = await ai.previewDocument(
+  document: currentDocument,
+  prompt: instruction,
+);
+
+// UI hiển thị preview.diff và preview.document để người dùng review.
+final accepted = await ai.confirmDocument(
+  current: currentDocument,
+  preview: preview,
+);
+
+final result = await pageClient.savePage(
+  channelId: channelId,
+  pageId: accepted.id,
+  document: accepted,
+  revision: currentRevision,
+  idempotencyKey: operationKey,
+);
+```
+
+Sheet dùng cùng pattern:
+
+```dart
+final preview = await ai.previewWorkbook(
+  workbook: currentWorkbook,
+  prompt: instruction,
+);
+final accepted = await ai.confirmWorkbook(
+  current: currentWorkbook,
+  preview: preview,
+);
+await sheetClient.save(
+  workbook: accepted,
+  expectedRevision: currentWorkbook.revision,
+  idempotencyKey: operationKey,
+);
+```
+
+Không render raw provider HTML. Chỉ render canonical document/workbook đã parse và
+validate. Với OCR/ảnh, upload qua asset boundary có kiểm tra MIME, kích thước,
+malware và quyền; backend gửi dữ liệu tối thiểu cần thiết cho provider. UI cần có
+loading, cancel, preview, confirm, lỗi quota/network, stale preview và revision
+conflict bằng i18n của app.

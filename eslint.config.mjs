@@ -7,6 +7,8 @@ export default tseslint.config(
       "**/dist/**",
       "**/node_modules/**",
       "**/.next/**",
+      "**/.dart_tool/**",
+      "sdks/flutter/**/build/**",
       "storybook-static/**",
       "**/*.d.ts",
     ],

@@ -451,3 +451,72 @@ MongoDB was unreachable; production sessions/tenant policy, native SDK parity,
 VBA/macros, all Excel semantics, external chart/pivot model import, arbitrary
 file fidelity and desktop application visual compatibility remain open.
 No commit, push, registry publish or deployment performed.
+
+## 20. Multi-provider AI, OCR and conversion ledger - 03/12/2026
+
+Source requirement: complete the Notion-style document and standalone Sheet
+integration with multi-provider AI APIs, OCR and DisNote Markdown/DOCX conversion.
+“Complete Notion/Excel” remains a product direction, not a truthful claim of every
+behavior in those external products. This ledger records the implemented vertical
+slice and keeps live-provider/file-fidelity boundaries explicit.
+
+| ID | Accepted behavior | Implementation and boundaries | Status |
+|---|---|---|---|
+| AI-OCR-01 | Server-side multi-provider completion client | `search-ai/client.ts`; OpenAI-compatible/9Router, Anthropic and Gemini request/response strategies; HTTPS/localhost endpoint validation, bounded prompt/media/response, abort and generic errors; custom providers implement `AICompletionClient` | Proven by mocked protocol tests; live provider credentials/network not exercised |
+| AI-OCR-02 | AI edits a document through preview/confirm | `createOperationDocumentAIProvider` produces bounded JSON operations; `DocumentAIService` checks edit/read policies, validates blocks and canonical checksum before confirm | Proven by operation/provider/service regressions; AI cannot persist directly |
+| AI-OCR-03 | AI edits a workbook through preview/confirm | `sheets/ai.ts`; provider emits only `WorkbookCommand`; engine applies atomic validation/protection/reference updates; policy runs before provider; revision fence rejects stale confirm | Proven by focused Sheet AI tests; host must persist through `WorkbookService` CAS |
+| AI-OCR-04 | DisNote Markdown ↔ DOCX without AI | Existing canonical/semantic DOCX pipeline is composed by `DocumentConversionService`; embedded snapshot and diagnostics remain visible | Proven by deterministic round-trip test; arbitrary Word layout/macros remain unsupported |
+| AI-OCR-05 | OCR image/PDF input to Markdown/DOCX | `OCRProvider` port supports image/PDF, language hints, confidence/pages/provenance/warnings; built-in vision adapter supports JPEG/PNG/WebP/GIF; PDF uses injected dedicated OCR provider | Proven with mocked vision and custom PDF OCR; no real OCR engine/runtime corpus exercised |
+| AI-OCR-06 | Optional AI normalization after deterministic/OCR extraction | `MarkdownAITransformer` and conversion stages preserve provenance; prompt treats source as untrusted and requests no invented facts | Proven by pipeline tests; semantic accuracy requires human review |
+| AI-OCR-07 | Package integration | Public subpaths `@disnote/core/import-export/conversion` and `@disnote/sheets/ai`; TypeScript guide shows server-only composition and CAS persistence | Build/lint/tests pass; publication not performed |
+| AI-OCR-08 | Production acceptance | Real provider keys/model IDs, rate limits, billing, OCR corpus, scanned multilingual/handwriting/table accuracy, malware handling, authenticated host API, observability and retention | Blocked/not run; must not be inferred from mocks |
+
+Fresh evidence on 03/12/2026: `npm run lint`, root `npm run build` and
+`npm run verify:integration` exit 0; focused AI/OCR/conversion tests pass 13/13.
+Full `npm test` reports 263
+tests: 254 pass, 9 configured environment skips, 0 fail. The skips are eight
+MongoDB cases without `DISNOTE_TEST_MONGO_URI` and one loopback WebSocket case.
+All three package dry-runs pass using the workspace-local npm cache; the first
+attempt was blocked by an operating-system EPERM in the external `D:\npm-cache`
+and is not counted as a package failure. No external AI/OCR request, registry
+publication, commit, push or deployment was performed in this checkpoint.
+
+## 21. Node.js and Flutter Web runtime ledger - 03/12/2026
+
+Source requirement: run the libraries with Node.js and Flutter, give Flutter a
+real Web demonstration comparable to the Node/React examples, and inspect code
+and logs without controlling the user's desktop UI.
+
+| ID | Accepted behavior | Implementation and boundaries | Fresh evidence / status |
+|---|---|---|---|
+| NODE-FLUTTER-01 | Node.js packages remain healthy | Root workspaces keep the framework-neutral core, React adapter and standalone Sheets package; generated Flutter outputs are excluded from ESLint | Fresh `npm run verify` exits 0: typecheck/lint/build/integration, 267 tests (258 pass, 9 configured skips), React/Next examples and Storybook |
+| NODE-FLUTTER-02 | Flutter exposes the shared document and workbook contracts | Existing document model/client/session plus `sheet.dart` workbook validation/CAS client; `sheet_view.dart` adds a bounded responsive grid and localized formula/boolean labels | Dart format and Flutter analyzer pass on Flutter 3.50.1 / Dart 3.14.0 |
+| NODE-FLUTTER-03 | A real Flutter Web example covers Document and Spreadsheet | `sdks/flutter/example` has vi/en destinations, canonical document data, workbook/formulas, responsive navigation and local web manifest/bootstrap | Release Web compilation passes; artifact includes both application destinations |
+| NODE-FLUTTER-04 | Web startup does not require a third-party runtime CDN | Root `build:flutter:web` uses `--no-web-resources-cdn`; CanvasKit and runtime assets are local | Initial headless run exposed gstatic DNS dependency; rebuilt local-resource artifact starts successfully |
+| NODE-FLUTTER-05 | Production assets execute in a browser without controlling the desktop | `scripts/verify-flutter-web-runtime.mjs` serves build assets through Playwright interception, launches headless Chromium, checks application mount, switches Document to Spreadsheet and rejects console/page/request errors | Pass at 1280x800: document view true, sheet view true, zero errors |
+| NODE-FLUTTER-06 | Native test/publication limits stay explicit | Flutter test runner needs an internal loopback WebSocket; pub dry-run performs a live pub.dev name lookup after archive creation | Analyzer passes. VM/widget tests are blocked by sandbox socket error 10057. Dry-run creates a 34 KB archive then is blocked by pub.dev DNS; neither is recorded as pass |
+
+Implementation map: Flutter contract/client `sdks/flutter/lib/src/{model,sheet,api_client,http_transport}.dart`; presentation `document_renderer.dart` and `sheet_view.dart`; Web example `sdks/flutter/example/{lib,web}`; browser verification `scripts/verify-flutter-web-runtime.mjs`; root commands `build:flutter:web` and `verify:flutter:web:runtime`.
+
+## 22. Secure AI host, Flutter client and tutorial ledger - 04/12/2026
+
+Source requirement: complete the library further, expose a safe AI integration
+for Node.js and Flutter, document it on the Document Library landing page, and
+prepare reproducible push/publication commands.
+
+| ID | Accepted behavior | Implementation and boundaries | Fresh evidence / status |
+|---|---|---|---|
+| AI-HOST-01 | A trusted Node host exposes document AI preview/confirm | `search-ai/http.ts` authenticates before provider access, bounds JSON, verifies route/document identity and maps stale previews to conflict; `DocumentAIService` validates target/context before generation | Typecheck/lint and success, unauthenticated, mismatched-ID and stale tests pass |
+| AI-HOST-02 | A trusted Node host exposes workbook AI preview/confirm | `sheets/ai-http.ts` wraps `SpreadsheetAIService` with authentication, bounded JSON, identity/revision fences and generic provider failures | Focused authorization, preview, confirm and stale test passes |
+| AI-HOST-03 | Flutter uses AI without provider secrets | `sdks/flutter/lib/src/ai.dart` sends session headers only to host endpoints, parses/validates typed document/workbook previews and surfaces server conflicts; accepted data is saved separately through existing CAS clients | Dart format/analyzer and Flutter Web release compilation pass; VM test load is blocked by sandbox loopback socket 10057 |
+| AI-HOST-04 | Composition and tutorial are actionable | `examples/content-host` optionally mounts both AI handlers; TypeScript/Flutter guides include 9Router server env, preview/review/confirm/save, security and OCR boundaries | Integration typecheck passes; landing snapshot contains the updated four guides and a bilingual AI tutorial card |
+| AI-HOST-05 | Release artifacts include the new public contracts | Changeset requests minor core/sheets releases; Flutter manifest/changelog advance to 0.2.0 and publishing runbook documents manual/OIDC paths | Changeset status resolves core/sheets minor and React patch; all three npm pack dry-runs pass using repository-local cache |
+| AI-HOST-06 | Production publication remains an explicit boundary | Live provider/model, real auth/persistence, npm/pub.dev ownership, registry credentials, tags, GitHub push and Cloudflare deploy are external release operations | Not run. Preflight correctly reports dirty tree, unavailable network and missing npm authentication |
+
+Fresh quality evidence on 04/12/2026: root `npm run verify` exits 0;
+271 Node tests report 262 pass, 9 configured environment skips and 0 failures;
+typecheck, lint, package/example/Next/Storybook builds pass. Flutter analyzer and
+no-CDN Web release build pass, and headless production assets show Document and
+Spreadsheet with zero console/page/request errors. Landing typecheck and 6/6 tests
+pass; production build emits 173 pages from the four canonical guides. No commit,
+push, registry publication or deployment was performed.

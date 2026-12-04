@@ -21,6 +21,7 @@ import type {
   StoredDocument,
   UnpublishDocumentInput,
 } from "./document-repository.js";
+import { DOCUMENT_STORE_ERRORS, draftFingerprint } from './document-state.js';
 
 export interface CreateDocumentInput {
   slug: string;
@@ -44,7 +45,7 @@ export interface InMemoryRepositoryOptions {
 export class InMemoryDocumentRepository implements DocumentRepository {
   private readonly stored = new Map<string, StoredDocument>();
   private readonly revisions = new Map<string, DocumentRevision[]>();
-  private readonly idempotency = new Map<string, number>();
+  private readonly idempotency = new Map<string, { revision: number; fingerprint: string }>();
   private readonly registry: BlockRegistry;
   private readonly now: () => string;
 
@@ -130,9 +131,10 @@ export class InMemoryDocumentRepository implements DocumentRepository {
     }
     this.assertValidDocument(input.document);
 
-    const idempotencyKey = `${input.documentId}:${input.idempotencyKey}`;
+    const fingerprint = draftFingerprint(input);
+    const idempotencyKey = JSON.stringify([input.documentId, input.idempotencyKey]);
     const seen = this.idempotency.get(idempotencyKey);
-    if (seen !== undefined) return { ok: true, revision: seen };
+    if (seen !== undefined) { if (seen.fingerprint !== fingerprint) throw new Error(DOCUMENT_STORE_ERRORS.IDEMPOTENCY); return { ok: true, revision: seen.revision }; }
 
     if (input.expectedRevision !== stored.currentRevision) {
       return {
@@ -151,11 +153,12 @@ export class InMemoryDocumentRepository implements DocumentRepository {
     const updated: StoredDocument = {
       ...stored,
       currentRevision: nextRevision,
+      title: input.document.metadata.title ?? stored.title,
       schemaVersion: input.document.schemaVersion,
       updatedAt: ts,
     };
     this.stored.set(stored.id, updated);
-    this.idempotency.set(idempotencyKey, nextRevision);
+    this.idempotency.set(idempotencyKey, { revision: nextRevision, fingerprint });
     return { ok: true, revision: nextRevision };
   }
 

@@ -39,9 +39,13 @@ if (gitStatus.length > 0) {
   );
 }
 
-const branch = execFileSync("git", ["branch", "--show-current"], {
-  encoding: "utf8",
-}).trim();
+const branch =
+  execFileSync("git", ["branch", "--show-current"], {
+    encoding: "utf8",
+  }).trim() ||
+  (process.env.GITHUB_ACTIONS === "true"
+    ? (process.env.GITHUB_REF_NAME ?? "")
+    : "");
 if (branch !== "main") {
   errors.push(`Release must run from the main branch, not "${branch}".`);
 }

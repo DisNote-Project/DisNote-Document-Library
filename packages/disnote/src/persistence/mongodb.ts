@@ -1,4 +1,5 @@
 import type { BlockRegistry } from "../core/index.js";
+import type { DocumentRetentionOptions } from '../storage/document-state.js';
 import {
   RevisionDocumentRepository,
   type DocumentStateRepository,
@@ -72,6 +73,7 @@ export class MongoDocumentStateRepository implements DocumentStateRepository {
 }
 
 export interface CreateMongoDocumentRepositoryOptions {
+  retention?: DocumentRetentionOptions;
   collection: MongoDocumentStateCollection;
   registry: BlockRegistry;
   now?: () => string;
@@ -79,7 +81,7 @@ export interface CreateMongoDocumentRepositoryOptions {
 
 export function createMongoDocumentRepository(options: CreateMongoDocumentRepositoryOptions) {
   const states = new MongoDocumentStateRepository(options.collection);
-  return { states, documents: new RevisionDocumentRepository(states, options.registry, options.now) };
+  return { states, documents: new RevisionDocumentRepository(states, options.registry, options.now, options.retention) };
 }
 
 function toRecord(state: DocumentStoreState): MongoDocumentStateRecord {

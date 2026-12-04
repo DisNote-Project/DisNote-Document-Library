@@ -1,3 +1,4 @@
+import type { DocumentRetentionOptions } from '../storage/document-state.js';
 import type { BlockRegistry } from "../core/index.js";
 import {
   RevisionDocumentRepository,
@@ -86,6 +87,7 @@ export class PostgresDocumentStateRepository implements DocumentStateRepository 
 }
 
 export interface CreatePostgresDocumentRepositoryOptions {
+  retention?: DocumentRetentionOptions;
   sql: SqlExecutor;
   registry: BlockRegistry;
   table?: string;
@@ -94,7 +96,7 @@ export interface CreatePostgresDocumentRepositoryOptions {
 
 export function createPostgresDocumentRepository(options: CreatePostgresDocumentRepositoryOptions) {
   const states = new PostgresDocumentStateRepository(options.sql, options.table);
-  return { states, documents: new RevisionDocumentRepository(states, options.registry, options.now) };
+  return { states, documents: new RevisionDocumentRepository(states, options.registry, options.now, options.retention) };
 }
 
 function parseState(value: DocumentStoreState | string | undefined): DocumentStoreState | null {

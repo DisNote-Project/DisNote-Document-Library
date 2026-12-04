@@ -6,6 +6,11 @@
     "jsx": "react-jsx",
     "strict": true,
     "skipLibCheck": true,
-    "esModuleInterop": true
+    "esModuleInterop": true,
+    "paths": {
+      "@disnote/sheets": [
+        "./packages/sheets/src/index.ts"
+      ]
+    }
   }
 }

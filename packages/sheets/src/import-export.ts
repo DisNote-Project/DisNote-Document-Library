@@ -11,6 +11,8 @@ import { importXlsxNotes, xlsxNoteParts } from "./xlsx-notes.js";
 import { dataValidationXml, decodeXml as decodeXlsxXml, importDataValidation, importNamedRanges, importProtection, namedRangesXml } from "./xlsx-features.js";
 import { prepareNativeAnalyses } from "./xlsx-analyses.js";
 import { protectedCell } from "./rules.js";
+import { applyXlsxMacros, extractXlsxMacros, type XlsxMacroPackage } from "./xlsx-macros.js";
+import { importExternalAnalyses } from "./xlsx-external-analyses.js";
 
 const XML_HEADER = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>';
 const SNAPSHOT_PATH = "customXml/disnote-workbook.xml";
@@ -36,12 +38,16 @@ export interface SpreadsheetImportResult {
   workbook: SpreadsheetWorkbook;
   diagnostics: SpreadsheetDiagnostic[];
   source: "embedded-canonical" | "xlsx" | "csv";
+  macro?: XlsxMacroPackage;
 }
 
 export interface SpreadsheetExportResult {
   bytes: Uint8Array;
   diagnostics: SpreadsheetDiagnostic[];
+  macroEnabled?: boolean;
 }
+
+export interface XlsxExportOptions { macro?: XlsxMacroPackage }
 
 export function importCsv(source: string, options: CsvImportOptions): SpreadsheetImportResult {
   const delimiter = options.delimiter ?? ",";
@@ -85,7 +91,7 @@ export function exportCsv(workbook: SpreadsheetWorkbook, sheetId: string, option
   return lines.join("\r\n");
 }
 
-export function exportXlsx(workbook: SpreadsheetWorkbook): SpreadsheetExportResult {
+export function exportXlsx(workbook: SpreadsheetWorkbook, options: XlsxExportOptions = {}): SpreadsheetExportResult {
   assertWorkbook(workbook);
   const diagnostics: SpreadsheetDiagnostic[] = [];
   const native = prepareNativeAnalyses(workbook), projection = native.workbook, evaluator = createWorkbookEvaluator(projection);
@@ -106,9 +112,10 @@ export function exportXlsx(workbook: SpreadsheetWorkbook): SpreadsheetExportResu
   };
   worksheetParts.forEach((xml, index) => { files[`xl/worksheets/sheet${index + 1}.xml`] = strToU8(xml); Object.assign(files, xlsxNoteParts(projection.sheets[index]!, index + 1)); });
   native.write(files);
+  if (options.macro) { applyXlsxMacros(files, options.macro); diagnostics.push({ code: "xlsx-macro-preserved-not-executed", message: "The supplied VBA project was preserved as an opaque binary and was not executed or inspected." }); }
   files[SNAPSHOT_PATH] = strToU8(snapshotXml(workbook, archiveFingerprint(files)));
   if (Object.keys(files).length > SPREADSHEET_LIMITS.MAX_ARCHIVE_ENTRIES || Object.values(files).reduce((size, bytes) => size + bytes.byteLength, 0) > SPREADSHEET_LIMITS.MAX_ARCHIVE_BYTES) throw new Error(SPREADSHEET_ERRORS.LIMIT_EXCEEDED);
-  return { bytes: zipSync(files, { level: 6 }), diagnostics };
+  return { bytes: zipSync(files, { level: 6 }), diagnostics, ...(options.macro ? { macroEnabled: true } : {}) };
 }
 
 export function importXlsx(bytes: Uint8Array, options: { id?: string; now?: string; preferEmbeddedSnapshot?: boolean } = {}): SpreadsheetImportResult {
@@ -126,10 +133,11 @@ export function importXlsx(bytes: Uint8Array, options: { id?: string; now?: stri
     return strFromU8(part);
   });
   const diagnostics: SpreadsheetDiagnostic[] = [];
+  const macro = extractXlsxMacros(files, diagnostics);
   const snapshot = files[SNAPSHOT_PATH];
   if (options.preferEmbeddedSnapshot !== false && snapshot) {
     const restored = restoreSnapshot(strFromU8(snapshot), archiveFingerprint(files));
-    if (restored) return { workbook: restored, diagnostics: [{ code: "xlsx-embedded-snapshot-used", message: "The validated DisNote workbook snapshot was restored exactly." }], source: "embedded-canonical" };
+    if (restored) return { workbook: restored, diagnostics: [...diagnostics, { code: "xlsx-embedded-snapshot-used", message: "The validated DisNote workbook snapshot was restored exactly." }], source: "embedded-canonical", ...(macro ? { macro } : {}) };
     diagnostics.push({ code: "xlsx-embedded-snapshot-stale", message: "The embedded snapshot did not match the worksheet content and was ignored." });
   }
   const sharedStrings = parseSharedStrings(files[XLSX_PATHS.SHARED_STRINGS]);
@@ -140,13 +148,14 @@ export function importXlsx(bytes: Uint8Array, options: { id?: string; now?: stri
   sheets.forEach((sheet, index) => { const rules = importConditionalRules(worksheetParts[index]!, stylesSource); if (rules.length) sheet.conditionalFormats = rules;
     const count = [...worksheetParts[index]!.matchAll(/<cfRule\b/gu)].length; if (count > rules.length) diagnostics.push({ code: "xlsx-conditional-rule-unsupported", message: "Some external conditional formatting rules are not supported and were omitted.", sheetId: sheet.id });
   });
-  if (Object.keys(files).some(path => /^xl\/(?:charts|pivotTables|externalLinks)\//u.test(path))) diagnostics.push({ code: "xlsx-advanced-objects-unsupported", message: "Native charts, pivot objects or external workbook links are not imported; worksheet data remains available." });
   sheets.forEach((sheet, index) => importXlsxNotes(files, descriptors[index]!.path, sheet));
   const now = options.now ?? new Date().toISOString();
   const workbook = createWorkbook({ id: options.id ?? `xlsx-${sha256Hex(workbookSource).slice(0, 16)}`, title: parseWorkbookTitle(files["docProps/core.xml"]) ?? "Imported workbook", now, sheets });
   workbook.namedRanges = importNamedRanges(workbookSource, sheets, diagnostics);
+  importExternalAnalyses(files, workbookSource, strFromU8(relationBytes), workbook.sheets, diagnostics);
+  if (Object.keys(files).some(path => /^xl\/externalLinks\//u.test(path))) diagnostics.push({ code: "xlsx-external-links-unsupported", message: "External workbook links are not imported because they can disclose data or become unavailable." });
   assertWorkbook(workbook);
-  return { workbook, diagnostics, source: "xlsx" };
+  return { workbook, diagnostics, source: "xlsx", ...(macro ? { macro } : {}) };
 }
 
 function worksheetXml(sheet: Worksheet, styleIndex: ReturnType<typeof createXlsxStyles>["index"]): string {

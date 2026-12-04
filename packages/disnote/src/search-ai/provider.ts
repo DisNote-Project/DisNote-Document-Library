@@ -10,6 +10,8 @@ export class DocumentAIService {
   constructor(private readonly provider: DocumentAIProvider, private readonly policy: DocumentAIPolicy, private readonly registry: BlockRegistry) {}
   async preview(actor: string, document: DisNoteDocument, prompt: string, context: DisNoteDocument[] = [], signal?: AbortSignal): Promise<DocumentAIPreview> {
     if (!prompt.trim() || prompt.length > 10000 || context.length > 20) throw new Error(AI_ERRORS.PROMPT);
+    if (!validateDocument(document, { registry: this.registry, strictUnknownBlocks: true }).ok) throw new Error(AI_ERRORS.INVALID);
+    if (context.some(item => !validateDocument(item, { registry: this.registry, strictUnknownBlocks: true }).ok)) throw new Error(AI_ERRORS.INVALID);
     await this.policy.assert(actor, document.id, "edit");
     for (const related of context) await this.policy.assert(actor, related.id, "read");
     const operations = await this.provider.generate({ prompt, document: structuredClone(document), context: structuredClone(context), ...(signal ? { signal } : {}) });
@@ -17,6 +19,7 @@ export class DocumentAIService {
     return { baseChecksum: checksum(document), operations, diff: previewDiff(document, next), document: next };
   }
   async confirm(actor: string, current: DisNoteDocument, preview: DocumentAIPreview): Promise<DisNoteDocument> {
+    if (!validateDocument(current, { registry: this.registry, strictUnknownBlocks: true }).ok) throw new Error(AI_ERRORS.INVALID);
     await this.policy.assert(actor, current.id, "edit");
     if (checksum(current) !== preview.baseChecksum) throw new Error(AI_ERRORS.STALE);
     return this.apply(current, preview.operations);

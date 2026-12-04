@@ -1,6 +1,7 @@
 import type { SpreadsheetWorkbook } from "./model.js";
 import type { SaveWorkbookResult } from "./persistence.js";
 import { assertWorkbook } from "./validation.js";
+import { SPREADSHEET_ERRORS } from './constants.js';
 
 export interface WorkbookTransport {
   read(): Promise<SpreadsheetWorkbook | null>;
@@ -30,7 +31,9 @@ export function mergeWorkbooks(base: SpreadsheetWorkbook, local: SpreadsheetWork
     const result = merge(base.sheets.find(sheet => sheet.id === id), local.sheets.find(sheet => sheet.id === id), remote.sheets.find(sheet => sheet.id === id), `sheets/${id}`);
     return result ? [result] : [];
   }) as SpreadsheetWorkbook["sheets"];
-  const workbook: SpreadsheetWorkbook = { ...remote, sheets, namedRanges: merge(base.namedRanges, local.namedRanges, remote.namedRanges, "namedRanges") as SpreadsheetWorkbook["namedRanges"], title: merge(base.title, local.title, remote.title, "title") as string, activeSheetId: local.activeSheetId, metadata: { ...remote.metadata, updatedAt: local.metadata.updatedAt } };
+  const order = merge(base.sheets.map(sheet => sheet.id), local.sheets.map(sheet => sheet.id), remote.sheets.map(sheet => sheet.id), 'sheetOrder') as string[];
+  const ordered = [...order, ...sheets.map(sheet => sheet.id)].filter((id, index, all) => all.indexOf(id) === index).flatMap(id => { const sheet = sheets.find(item => item.id === id); return sheet ? [sheet] : []; });
+  const workbook: SpreadsheetWorkbook = { ...remote, sheets: ordered, namedRanges: merge(base.namedRanges, local.namedRanges, remote.namedRanges, "namedRanges") as SpreadsheetWorkbook["namedRanges"], title: merge(base.title, local.title, remote.title, "title") as string, locale: merge(base.locale, local.locale, remote.locale, 'locale') as string, activeSheetId: local.activeSheetId, metadata: { ...remote.metadata, updatedAt: local.metadata.updatedAt, tags: merge(base.metadata.tags, local.metadata.tags, remote.metadata.tags, 'metadata/tags') as SpreadsheetWorkbook['metadata']['tags'], custom: merge(base.metadata.custom, local.metadata.custom, remote.metadata.custom, 'metadata/custom') as SpreadsheetWorkbook['metadata']['custom'] } };
   if (!workbook.sheets.some(sheet => sheet.id === workbook.activeSheetId)) workbook.activeSheetId = remote.activeSheetId;
   try { assertWorkbook(workbook); } catch { conflicts.push("workbook"); }
   return { workbook, conflicts };
@@ -47,6 +50,7 @@ export class WorkbookSession {
   private draftWrites: Promise<void> = Promise.resolve();
   constructor(workbook: SpreadsheetWorkbook, private readonly transport?: WorkbookTransport, private readonly key: () => string = () => crypto.randomUUID(), private readonly drafts?: WorkbookDraftStore) { this.base = structuredClone(assertWorkbook(workbook)); this.state = { workbook: structuredClone(workbook), status: "saved", conflicts: [] }; }
   getSnapshot = (): WorkbookSessionState => this.state;
+  private validateRemote(workbook: SpreadsheetWorkbook): SpreadsheetWorkbook { if (workbook.id !== this.base.id) throw new Error(SPREADSHEET_ERRORS.INVALID_WORKBOOK); return assertWorkbook(workbook); }
   subscribe = (listener: () => void): (() => void) => { this.listeners.add(listener); return () => this.listeners.delete(listener); };
   setInteracting(active: boolean): void { const previous = this.interacting; this.interacting = active; if (previous && !active) { this.publish({ ...this.state }); void this.refresh(); } }
   private publish(state: WorkbookSessionState): void { this.state = state; for (const listener of this.listeners) listener(); }
@@ -69,7 +73,7 @@ export class WorkbookSession {
   }
   async refresh(): Promise<void> {
     if (!this.transport || this.running || this.pending || this.pendingRestore || this.interacting) return;
-    try { const remote = await this.transport.read(); if (!remote) return; if (remote.id !== this.base.id) throw new Error("spreadsheet-invalid-workbook"); assertWorkbook(remote); if (remote.revision === this.base.revision) return;
+    try { const remote = await this.transport.read(); if (!remote || this.running || this.pending || this.pendingRestore || this.interacting) return; this.validateRemote(remote); if (remote.revision <= this.base.revision) return;
       if (this.state.status === "saved") { this.base = remote; this.publish({ workbook: remote, status: "saved", conflicts: [] }); return; }
       const merged = mergeWorkbooks(this.base, this.state.workbook, remote);
       if (merged.conflicts.length) this.publish({ ...this.state, status: "conflict", conflicts: merged.conflicts });
@@ -79,14 +83,16 @@ export class WorkbookSession {
   /** Discard is explicit; no incoming event silently destroys a local draft. */
   async discard(): Promise<void> {
     if (this.running) return;
-    const remote = this.transport ? await this.transport.read() : this.base;
-    if (remote) { this.base = structuredClone(assertWorkbook(remote)); this.pending = undefined; this.pendingRestore = undefined; this.publish({ workbook: structuredClone(remote), status: "saved", conflicts: [] }); this.persistDraft(true); }
+    try { const remote = this.transport ? await this.transport.read() : this.base;
+      if (remote) { this.base = structuredClone(this.validateRemote(remote)); this.pending = undefined; this.pendingRestore = undefined; this.publish({ workbook: structuredClone(remote), status: "saved", conflicts: [] }); this.persistDraft(true); }
+    } catch { this.publish({ ...this.state, status: 'error' }); }
   }
   /** Rebase is explicit after the user has inspected conflicts. The server still applies CAS. */
   async keepDraft(): Promise<void> {
     if (this.running) return;
-    const remote = await this.transport?.read(); if (!remote) return;
-    this.base = assertWorkbook(remote); this.pending = undefined; this.publish({ ...this.state, status: "dirty", conflicts: [] }); this.persistDraft();
+    try { const remote = await this.transport?.read(); if (!remote) return;
+      this.base = this.validateRemote(remote); this.pending = undefined; this.pendingRestore = undefined; this.publish({ ...this.state, status: "dirty", conflicts: [] }); this.persistDraft();
+    } catch { this.publish({ ...this.state, status: 'error' }); }
   }
   async save(): Promise<void> {
     if (this.pendingRestore) return this.restore(this.pendingRestore.revision);
@@ -102,7 +108,7 @@ export class WorkbookSession {
         else this.publish({ ...this.state, status: "error" });
         return;
       }
-      assertWorkbook(result.workbook);
+      this.validateRemote(result.workbook);
       const latest = this.state.workbook, unchanged = same(latest, pending.workbook);
       const merged = unchanged ? { workbook: result.workbook, conflicts: [] } : mergeWorkbooks(pending.workbook, latest, result.workbook);
       this.base = structuredClone(result.workbook); this.pending = undefined;
@@ -120,7 +126,7 @@ export class WorkbookSession {
       const result = await this.transport.restore(request);
       if (!result.ok) { this.pendingRestore = undefined; this.publish({ ...this.state, status: "error" }); return; }
       const current = this.state.workbook, editedWhileSaving = !same(current, this.base);
-      this.base = assertWorkbook(result.workbook); this.pendingRestore = undefined;
+      this.base = this.validateRemote(result.workbook); this.pendingRestore = undefined;
       this.publish({ workbook: editedWhileSaving ? current : structuredClone(result.workbook), status: editedWhileSaving ? "dirty" : "saved", conflicts: [] });
       this.persistDraft(!editedWhileSaving);
     } catch { this.publish({ ...this.state, status: "error" }); }

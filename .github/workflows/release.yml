@@ -25,6 +25,8 @@ jobs:
           registry-url: https://registry.npmjs.org
           cache: npm
       - run: npm ci
+      - name: Install Playwright browser
+        run: npx playwright install --with-deps chromium
       - uses: changesets/action@v1
         with:
           version: npm run version-packages

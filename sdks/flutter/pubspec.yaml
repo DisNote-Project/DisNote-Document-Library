@@ -1,6 +1,6 @@
 name: disnote_flutter
 description: Flutter SDK, native renderer and secure editor bridge for DisNote documents.
-version: 0.1.1
+version: 0.2.0
 homepage: https://github.com/DisNote-Project/DisNote-Document-Library
 repository: https://github.com/DisNote-Project/DisNote-Document-Library/tree/main/sdks/flutter
 issue_tracker: https://github.com/DisNote-Project/DisNote-Document-Library/issues
@@ -10,6 +10,7 @@ topics:
   - editor
   - flutter-web
   - rich-text
+  - ai
 
 platforms:
   android:

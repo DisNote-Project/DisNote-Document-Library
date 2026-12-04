@@ -1,0 +1,19 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "lib": [
+      "ES2022",
+      "DOM",
+      "DOM.Iterable"
+    ],
+    "paths": {
+      "@disnote/sheets": [
+        "../../packages/sheets/dist/index.d.ts"
+      ]
+    }
+  },
+  "include": [
+    "create-content-host.ts"
+  ]
+}

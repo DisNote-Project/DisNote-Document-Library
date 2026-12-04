@@ -112,7 +112,11 @@ final class DisNoteDocumentView extends StatelessWidget {
         );
       },
     );
-    return SelectionArea(child: body);
+    final Widget selectable = SelectionArea(child: body);
+    if (Material.maybeOf(context) != null) {
+      return selectable;
+    }
+    return Material(type: MaterialType.transparency, child: selectable);
   }
 
   List<Widget> _renderBlocks(
@@ -714,15 +718,18 @@ final class DisNoteDocumentView extends StatelessWidget {
           child: Semantics(
             link: true,
             label: _messages.openLink,
-            child: InkWell(
-              onTap: uri == null || onLinkTap == null
-                  ? null
-                  : () => onLinkTap!(uri),
-              child: Text(
-                content.map((DisNoteText text) => text.text).join(),
-                style: base.copyWith(
-                  color: Theme.of(context).colorScheme.primary,
-                  decoration: TextDecoration.underline,
+            child: Material(
+              type: MaterialType.transparency,
+              child: InkWell(
+                onTap: uri == null || onLinkTap == null
+                    ? null
+                    : () => onLinkTap!(uri),
+                child: Text(
+                  content.map((DisNoteText text) => text.text).join(),
+                  style: base.copyWith(
+                    color: Theme.of(context).colorScheme.primary,
+                    decoration: TextDecoration.underline,
+                  ),
                 ),
               ),
             ),

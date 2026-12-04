@@ -41,7 +41,7 @@ export const SPREADSHEET_ERRORS = {
   INVALID_NAME: "spreadsheet-invalid-name",
 } as const;
 
-export const SHEET_RUNTIME = { HISTORY_LIMIT: 50, STATE_BYTE_LIMIT: 12 * 1024 * 1024, RECEIPT_LIMIT: 256, MIME_TSV: "text/plain", MIME_XLSX: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", MIME_CSV: "text/csv", SAVE_DELAY: 500, POLL_INTERVAL: 3000 } as const;
+export const SHEET_RUNTIME = { HISTORY_LIMIT: 50, STATE_BYTE_LIMIT: 12 * 1024 * 1024, RECEIPT_LIMIT: 256, MIME_TSV: "text/plain", MIME_XLSX: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", MIME_XLSM: "application/vnd.ms-excel.sheet.macroEnabled.12", MIME_CSV: "text/csv", SAVE_DELAY: 500, POLL_INTERVAL: 3000 } as const;
 export const SHEET_THEME_DEFAULTS = { TEXT: "#111111", FILL: "#ffffff", CONDITIONAL_FILL: "#fff0bd" } as const;
 export const SHEET_FEATURE_LIMITS = { MAX_RULES: 256, MAX_ANALYSES: 32, MAX_NAMES: 256, MAX_SEARCH_RESULTS: 1000 } as const;
 export const SHEET_CLIPBOARD_MIME = "application/x-disnote-sheets-cells+json";

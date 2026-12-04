@@ -119,17 +119,18 @@ export function runDocumentRepositoryContract(
       title: "T",
       document: h.makeDocument("d", "s4", "v1"),
     });
+    const draft = h.makeDocument(id, 's4', 'v2');
     const a = await h.draftWriter.saveDraft({
       documentId: id,
       expectedRevision: 1,
-      document: h.makeDocument(id, "s4", "v2"),
+      document: draft,
       idempotencyKey: "same",
       actor: "u1",
     });
     const b = await h.draftWriter.saveDraft({
       documentId: id,
       expectedRevision: 1,
-      document: h.makeDocument(id, "s4", "v2"),
+      document: structuredClone(draft),
       idempotencyKey: "same",
       actor: "u1",
     });

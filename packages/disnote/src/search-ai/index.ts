@@ -14,3 +14,6 @@ export {
 } from "./ai-operations.js";
 export * from "./search.js";
 export * from "./provider.js";
+export * from "./client.js";
+export * from "./operation-provider.js";
+export * from "./http.js";

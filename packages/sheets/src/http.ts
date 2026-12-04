@@ -14,14 +14,14 @@ export function createWorkbookHttpHandler(options: { service: WorkbookService; a
       const path = new URL(request.url).pathname, prefix = options.prefix ?? WORKBOOK_HTTP.PREFIX;
       if (!path.startsWith(prefix)) return reply({ error: "not-found" }, 404);
       const parts = path.slice(prefix.length).split("/"), id = decodeURIComponent(parts[0] ?? "");
-      if (!id || id.length > 200 || parts.length > 2) return reply({ error: SPREADSHEET_ERRORS.INVALID_WORKBOOK }, 400);
+      if (!id || id.length > 200 || id.includes('/') || id.includes('\\') || [...id].some(character => character.charCodeAt(0) < 32) || parts.length > 2) return reply({ error: SPREADSHEET_ERRORS.INVALID_WORKBOOK }, 400);
       if (request.method === "GET") {
         if (parts[1] === "history") return reply(await options.service.history(actor, id));
         if (parts.length !== 1) return reply({ error: "not-found" }, 404);
         const workbook = await options.service.read(actor, id); return workbook ? reply(workbook) : reply({ error: "not-found" }, 404);
       }
       if (!["POST", "PUT"].includes(request.method)) return reply({ error: "method-not-allowed" }, 405);
-      if (!request.headers.get(WORKBOOK_HTTP.CONTENT_TYPE)?.startsWith(WORKBOOK_HTTP.JSON)) return reply({ error: "unsupported-media-type" }, 415);
+      if (request.headers.get(WORKBOOK_HTTP.CONTENT_TYPE)?.split(';')[0]?.trim().toLowerCase() !== WORKBOOK_HTTP.JSON) return reply({ error: "unsupported-media-type" }, 415);
       const reader = request.body?.getReader(); if (!reader) return reply({ error: "invalid-body" }, 400);
       let length = 0; const chunks: Uint8Array[] = [];
       while (true) { const item = await reader.read(); if (item.done) break; length += item.value.byteLength; if (length > WORKBOOK_HTTP.MAX_BODY_BYTES) { await reader.cancel(); return reply({ error: SPREADSHEET_ERRORS.LIMIT_EXCEEDED }, 413); } chunks.push(item.value); }
@@ -41,7 +41,7 @@ export function createWorkbookHttpHandler(options: { service: WorkbookService; a
       if (message === SPREADSHEET_ERRORS.DENIED) return reply({ error: message }, 403);
       if (message === SPREADSHEET_ERRORS.IDEMPOTENCY_CONFLICT) return reply({ error: message }, 409);
       if (message === SPREADSHEET_ERRORS.HISTORY_NOT_FOUND) return reply({ error: message }, 404);
-      if (error instanceof SyntaxError || Object.values(SPREADSHEET_ERRORS).some(code => message.startsWith(code))) return reply({ error: SPREADSHEET_ERRORS.INVALID_WORKBOOK }, 400);
+      if (error instanceof SyntaxError || error instanceof URIError || Object.values(SPREADSHEET_ERRORS).some(code => message.startsWith(code))) return reply({ error: SPREADSHEET_ERRORS.INVALID_WORKBOOK }, 400);
       return reply({ error: "spreadsheet-request-failed" }, 500);
     }
   };

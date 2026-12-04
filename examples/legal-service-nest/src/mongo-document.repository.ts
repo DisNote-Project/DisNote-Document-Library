@@ -26,8 +26,10 @@ import type {
   UnpublishDocumentInput,
 } from "@disnote/core/storage";
 import type { Collection, MongoClient } from "mongodb";
+import { documentDraftFingerprint, DOCUMENT_STORE_ERRORS } from '@disnote/core/storage';
 
 interface IdempotencyRecord {
+  fingerprint?: string;
   key: string;
   documentId: string;
   revision: number;
@@ -114,6 +116,8 @@ export class MongoDocumentRepository implements ContentStore {
   }
 
   async saveDraft(input: SaveDraftInput): Promise<SaveDraftResult> {
+    input = structuredClone(input);
+    const fingerprint = documentDraftFingerprint(input);
     if (input.document.id !== input.documentId) {
       throw new InvalidDocumentError(
         `Draft document id "${input.document.id}" does not match target "${input.documentId}".`,
@@ -126,7 +130,7 @@ export class MongoDocumentRepository implements ContentStore {
       key: input.idempotencyKey,
     };
     const previouslySaved = await this.collections.idempotency.findOne(idempotencyFilter);
-    if (previouslySaved) return { ok: true, revision: previouslySaved.revision };
+    if (previouslySaved) { await this.verifyReceipt(previouslySaved, input, fingerprint); return { ok: true, revision: previouslySaved.revision }; }
 
     const session = this.client.startSession();
     try {
@@ -137,6 +141,7 @@ export class MongoDocumentRepository implements ContentStore {
           { session },
         );
         if (duplicate) {
+          await this.verifyReceipt(duplicate, input, fingerprint);
           result = { ok: true, revision: duplicate.revision };
           return;
         }
@@ -148,6 +153,7 @@ export class MongoDocumentRepository implements ContentStore {
             $inc: { currentRevision: 1 },
             $set: {
               schemaVersion: input.document.schemaVersion,
+              ...(input.document.metadata.title === undefined ? {} : { title: input.document.metadata.title }),
               updatedAt: ts,
             },
           },
@@ -172,6 +178,7 @@ export class MongoDocumentRepository implements ContentStore {
         await this.collections.idempotency.insertOne(
           {
             key: input.idempotencyKey,
+            fingerprint,
             documentId: input.documentId,
             revision: nextRevision,
             createdAt: ts,
@@ -184,6 +191,12 @@ export class MongoDocumentRepository implements ContentStore {
     } finally {
       await session.endSession();
     }
+  }
+
+  private async verifyReceipt(receipt: IdempotencyRecord, input: SaveDraftInput, fingerprint: string) {
+    if (receipt.fingerprint !== undefined) { if (receipt.fingerprint !== fingerprint) throw new Error(DOCUMENT_STORE_ERRORS.IDEMPOTENCY); return; }
+    const saved = await this.collections.revisions.findOne({ documentId: input.documentId, revision: receipt.revision });
+    if (!saved || saved.createdBy !== input.actor || saved.checksum !== checksum(input.document) || receipt.revision !== input.expectedRevision + 1) throw new Error(DOCUMENT_STORE_ERRORS.IDEMPOTENCY);
   }
 
   async publish(input: PublishDocumentInput): Promise<PublishedDocument> {

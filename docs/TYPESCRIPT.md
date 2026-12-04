@@ -346,6 +346,139 @@ workbook = setCell(workbook, sheetId, 'A3', { formula: '=SUM(A1:A2)' });
 const value = evaluateCell(workbook, sheetId, 'A3');
 ```
 
+### AI đa provider, OCR và chuyển đổi Word/Sheet
+
+Khởi tạo AI client ở backend/composition root. Không đưa API key vào bundle React,
+React Native hoặc Flutter. OpenAI-compatible dùng được với OpenAI, 9Router và các
+gateway tương thích; Anthropic và Gemini có protocol adapter riêng. Provider khác
+có thể implement `AICompletionClient` mà không sửa core.
+
+```ts
+import {
+  createAICompletionClient,
+  createOperationDocumentAIProvider,
+  DocumentAIService,
+} from '@disnote/core/search-ai';
+
+const aiClient = createAICompletionClient({
+  protocol: 'openai-compatible',
+  endpoint: 'https://api.9router.example/v1/chat/completions',
+  apiKey: process.env.AI_API_KEY!,
+  model: process.env.AI_TEXT_MODEL!,
+});
+
+const documentAI = new DocumentAIService(
+  createOperationDocumentAIProvider(aiClient),
+  documentPolicy,
+  registry,
+);
+const preview = await documentAI.preview(actorId, document, instruction, context);
+const accepted = await documentAI.confirm(actorId, currentDocument, preview);
+```
+
+`preview` kiểm tra quyền của tài liệu đích và mọi tài liệu context trước khi gọi
+provider. `confirm` từ chối preview cũ bằng canonical checksum. Host lưu kết quả
+qua repository/CAS hiện có; AI provider không được ghi persistence trực tiếp.
+
+Để Flutter/React Native gọi AI mà không lộ provider key, mount HTTP adapter tại
+backend tin cậy. Adapter chỉ nhận session đã xác thực, kiểm tra ID/body/giới hạn,
+gọi policy trước provider và trả preview; ứng dụng vẫn phải lưu bản đã confirm
+qua API CAS/idempotency hiện có.
+
+```ts
+import {
+  createDocumentAIHttpHandler,
+  createOperationDocumentAIProvider,
+  DocumentAIService,
+} from '@disnote/core/search-ai';
+import {
+  createSpreadsheetAIProvider,
+  createWorkbookAIHttpHandler,
+  SpreadsheetAIService,
+} from '@disnote/sheets';
+
+const documentAIHandler = createDocumentAIHttpHandler({
+  service: new DocumentAIService(
+    createOperationDocumentAIProvider(aiClient),
+    documentPolicy,
+    registry,
+  ),
+  authenticate: verifiedSessionSubject,
+  prefix: '/api/content/ai/documents/',
+});
+
+const workbookAIHandler = createWorkbookAIHttpHandler({
+  service: new SpreadsheetAIService(
+    createSpreadsheetAIProvider(aiClient),
+    workbookPolicy,
+  ),
+  authenticate: verifiedSessionSubject,
+  prefix: '/api/content/ai/workbooks/',
+});
+```
+
+Biến môi trường backend cho 9Router/OpenAI-compatible, không đặt dấu nháy quanh
+giá trị trong file `.env`:
+
+```dotenv
+AI_PROVIDER_PROTOCOL=openai-compatible
+AI_PROVIDER_ENDPOINT=https://api.9router.ai/v1/chat/completions
+AI_API_KEY=replace_with_server_secret
+AI_TEXT_MODEL=replace_with_provider_model
+```
+
+Không log `AI_API_KEY`, prompt nhạy cảm, ảnh gốc hoặc toàn bộ provider response.
+Host cần rate limit, quota, timeout, audit metadata tối thiểu và chính sách xóa dữ
+liệu. Endpoint/model thật phải theo tài khoản provider của đội triển khai; ví dụ
+trên không chứng minh model đang tồn tại hoặc credential đang hoạt động.
+
+```ts
+import {
+  createMarkdownAITransformer,
+  createVisionOCRProvider,
+  DocumentConversionService,
+} from '@disnote/core/import-export/conversion';
+
+const converter = new DocumentConversionService({
+  ocr: createVisionOCRProvider(aiClient),
+  ai: createMarkdownAITransformer(aiClient),
+});
+const markdown = await converter.convert(
+  { kind: 'image', bytes: imageBytes, mediaType: 'image/png' },
+  'markdown',
+  { mode: 'auto', languageHints: ['vi', 'en'] },
+);
+const word = await converter.convert(
+  { kind: 'markdown', markdown: markdown.markdown },
+  'docx',
+  { mode: 'ai', aiInstruction: 'Preserve headings, lists and tables.' },
+);
+```
+
+Ảnh dùng được vision AI adapter. PDF scan cần `OCRProvider` do host inject, ví dụ
+Tesseract service, Azure Document Intelligence, Google Document AI hoặc OCR nội
+bộ. DOCX text dùng semantic/canonical codec deterministic trước; AI chỉ là bước
+tùy chọn. Luôn hiển thị diagnostics/warnings và cho người dùng review.
+
+```ts
+import {
+  createSpreadsheetAIProvider,
+  SpreadsheetAIService,
+} from '@disnote/sheets/ai';
+
+const sheetAI = new SpreadsheetAIService(
+  createSpreadsheetAIProvider(aiClient),
+  workbookPolicy,
+);
+const sheetPreview = await sheetAI.preview(actorId, workbook, 'Create a total formula');
+const acceptedWorkbook = await sheetAI.confirm(actorId, currentWorkbook, sheetPreview);
+```
+
+AI chỉ sinh `WorkbookCommand`; engine áp dụng nguyên tử, chạy validation,
+protection và reference rewrite. Policy được kiểm tra trước provider access và
+`confirm` từ chối revision đã thay đổi. Host vẫn save kết quả qua
+`WorkbookService` với CAS/idempotency key.
+
 Workbook là model riêng, không nhét vào document block để biến thành nguồn dữ liệu thứ hai. Package có subpath import/export, persistence, adapter MongoDB/PostgreSQL và React grid tùy chọn:
 
 ```tsx

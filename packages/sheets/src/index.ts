@@ -20,3 +20,7 @@ export * from "./workbench.js";
 export * from "./rules.js";
 export * from "./printing.js";
 export * from "./presentation.js";
+export * from "./ai.js";
+export * from "./ai-http.js";
+export * from "./xlsx-macros.js";
+export * from "./xlsx-external-analyses.js";

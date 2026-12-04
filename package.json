@@ -18,10 +18,12 @@
     "test:e2e:static": "playwright test --config e2e/static.config.ts",
     "test:mongo": "tsx --tsconfig tsconfig.test.json --test \"examples/**/*.integration.test.ts\"",
     "contracts:export": "node scripts/export-runtime-contracts.mjs",
-    "verify:flutter": "cd sdks/flutter && flutter pub get && dart format --output=none --set-exit-if-changed lib test example && flutter analyze && flutter test && flutter test --platform chrome test/web_compile_test.dart && dart pub publish --dry-run",
+    "build:flutter:web": "cd sdks/flutter/example && flutter build web --release --no-web-resources-cdn",
+    "verify:flutter": "cd sdks/flutter && flutter pub get && dart format --output=none --set-exit-if-changed lib test example && flutter analyze && flutter test && flutter test --platform chrome test/web_compile_test.dart && dart pub publish --dry-run && cd ../.. && npm run build:flutter:web && npm run verify:flutter:web:runtime",
+    "verify:flutter:web:runtime": "node scripts/verify-flutter-web-runtime.mjs",
     "storybook": "storybook dev -p 6006",
     "build-storybook": "storybook build",
-    "verify": "npm run typecheck && npm run lint && npm test && npm run build && npm run build:examples && npm run build-storybook",
+    "verify": "npm run typecheck && npm run lint && npm test && npm run build && npm run verify:integration && npm run build:examples && npm run build-storybook",
     "changeset": "changeset",
     "release:status": "changeset status",
     "release:preflight": "node scripts/release-preflight.mjs",
@@ -29,9 +31,10 @@
     "release:pack-check": "npm pack --workspace @disnote/core --dry-run && npm pack --workspace @disnote/react --dry-run && npm pack --workspace @disnote/sheets --dry-run",
     "version-packages": "changeset version && npm install --package-lock-only --ignore-scripts",
     "release:publish": "changeset publish",
-    "release:push-tags": "git push origin main --follow-tags",
+    "release:push-tags": "git push origin HEAD:main --follow-tags",
     "release": "npm run release:preflight && npm run verify && npm run test:e2e && npm run release:pack-check && npm run release:publish && npm run release:push-tags",
-    "clean": "rimraf --glob \"packages/*/dist\" \"packages/*/*.tsbuildinfo\""
+    "clean": "rimraf --glob \"packages/*/dist\" \"packages/*/*.tsbuildinfo\"",
+    "verify:integration": "tsc -p examples/content-host/tsconfig.json"
   },
   "devDependencies": {
     "@blocknote/xl-multi-column": "^0.52.1",
@@ -76,6 +79,7 @@
     "uuid": "^11.1.1",
     "vite": "6.4.5",
     "postcss": "^8.5.30",
-    "sharp": "^0.35.5"
+    "sharp": "^0.35.5",
+    "next": "16.5.0"
   }
 }
